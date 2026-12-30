@@ -3,7 +3,15 @@ from datetime import UTC, date, datetime, timedelta, timezone
 import pytest
 from pydantic import ValidationError
 
-from geotrade.domain import Article, Event, GTIRecord, JobRun, MarketObservation
+from geotrade.domain import (
+    Article,
+    Event,
+    GTIRecord,
+    IngestionProgress,
+    JobRun,
+    MarketObservation,
+    ProviderCheckpoint,
+)
 
 NOON_UTC = datetime(2026, 1, 5, 12, tzinfo=UTC)
 
@@ -85,6 +93,41 @@ def test_global_gti_must_use_global_region():
 def test_market_high_below_close_is_rejected():
     with pytest.raises(ValidationError, match="high"):
         MarketObservation(instrument="GOLD", timestamp=NOON_UTC, high=10, close=11)
+
+
+def test_ingestion_progress_cursor_requires_an_active_day_inside_requested_range():
+    progress = IngestionProgress(
+        provider="demo",
+        start_day=date(2026, 1, 5),
+        end_day=date(2026, 1, 7),
+        completed_day=date(2026, 1, 5),
+        active_day=date(2026, 1, 6),
+        cursor="page-2",
+    )
+    assert progress.active_day == date(2026, 1, 6)
+    with pytest.raises(ValidationError, match="cursor requires an active_day"):
+        IngestionProgress(
+            provider="demo",
+            start_day=date(2026, 1, 5),
+            end_day=date(2026, 1, 7),
+            cursor="page-2",
+        )
+
+
+def test_provider_checkpoint_cursor_requires_an_aware_ordered_window():
+    checkpoint = ProviderCheckpoint(
+        provider="demo",
+        window_start=NOON_UTC,
+        window_end=NOON_UTC + timedelta(hours=1),
+        cursor="page-2",
+    )
+    assert checkpoint.window_start == NOON_UTC
+    with pytest.raises(ValidationError, match="window_end is before window_start"):
+        ProviderCheckpoint(
+            provider="demo",
+            window_start=NOON_UTC,
+            window_end=NOON_UTC - timedelta(hours=1),
+        )
 
 
 def test_finished_job_needs_a_finish_time():

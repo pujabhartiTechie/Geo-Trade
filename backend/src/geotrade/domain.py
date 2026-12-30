@@ -48,6 +48,12 @@ class RiskRegime(StrEnum):
     HIGH = "HIGH"
 
 
+class StageStatus(StrEnum):
+    SUCCEEDED = "SUCCEEDED"
+    PARTIAL = "PARTIAL"
+    FAILED = "FAILED"
+
+
 class JobStatus(StrEnum):
     SCHEDULED = "SCHEDULED"
     QUEUED = "QUEUED"
@@ -65,7 +71,25 @@ class DomainRecord(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", str_strip_whitespace=True)
 
 
-class Article(DomainRecord):
+class RawArticle(DomainRecord):
+    """Provider-neutral fetched article; raw content is never exposed by dashboard APIs."""
+
+    source: Text
+    provider_article_id: Text | None = None
+    url: Text | None = None
+    title: str | None = None
+    content: str | None = None
+    published_at: UtcDatetime | None = None
+    fetched_at: UtcDatetime
+
+    @model_validator(mode="after")
+    def _has_identity(self) -> Self:
+        if self.url is None and self.provider_article_id is None:
+            raise ValueError("an article needs a url or a provider_article_id")
+        return self
+
+
+class NormalizedArticle(DomainRecord):
     """A normalized article: headline, summary and link, never full text."""
 
     title: Text
@@ -83,6 +107,10 @@ class Article(DomainRecord):
         if self.url is None and self.provider_article_id is None:
             raise ValueError("an article needs a url or a provider_article_id")
         return self
+
+
+# Kept as a source-compatible name for the initial backend scaffold.
+Article = NormalizedArticle
 
 
 class Event(DomainRecord):
@@ -115,6 +143,30 @@ class NLPResult(DomainRecord):
     stress_score: UnitScore
     classifier_confidence: UnitScore
     model_versions: Text
+
+
+class ClusterAssignment(DomainRecord):
+    article_id: int
+    cluster_id: Text
+    assigned_at: UtcDatetime
+    confidence: UnitScore | None = None
+
+
+class NarrativeCluster(DomainRecord):
+    cluster_id: Text
+    title: Text
+    summary: str | None = None
+    event_type: Text | None = None
+    region: Text | None = None
+    created_at: UtcDatetime
+    updated_at: UtcDatetime
+    article_count: Annotated[int, Field(ge=0)]
+
+    @model_validator(mode="after")
+    def _updated_after_created(self) -> Self:
+        if self.updated_at < self.created_at:
+            raise ValueError("updated_at is before created_at")
+        return self
 
 
 class GTIRecord(DomainRecord):
@@ -163,6 +215,14 @@ class MarketObservation(DomainRecord):
         return self
 
 
+class FeatureVector(DomainRecord):
+    instrument: Text
+    region: Text
+    computed_at: UtcDatetime
+    feature_version: Text
+    values: dict[str, Number]
+
+
 class Prediction(DomainRecord):
     """A model's risk signal. volatility_risk is the probability of a volatility spike."""
 
@@ -178,18 +238,143 @@ class Prediction(DomainRecord):
     feature_version: Text
 
 
+class RegionAssetMapping(DomainRecord):
+    region: Text
+    instrument: Text
+    asset_class: Text | None = None
+    display_name: Text | None = None
+
+
+class QuarantinedArticleRecord(DomainRecord):
+    title: str
+    summary: str
+    url: str | None
+    provider_article_id: str | None
+    published_at: str | None
+    reason: Text
+    quarantined_at: UtcDatetime
+
+
+class IngestionProgress(DomainRecord):
+    provider: Text
+    start_day: date
+    end_day: date
+    completed_day: date | None = None
+    active_day: date | None = None
+    cursor: Text | None = None
+
+    @model_validator(mode="after")
+    def _progress_within_range(self) -> Self:
+        if self.end_day < self.start_day:
+            raise ValueError("end_day is before start_day")
+        if (
+            self.completed_day is not None
+            and not self.start_day <= self.completed_day <= self.end_day
+        ):
+            raise ValueError("completed_day is outside the progress range")
+        if self.active_day is not None and not self.start_day <= self.active_day <= self.end_day:
+            raise ValueError("active_day is outside the progress range")
+        if (
+            self.completed_day is not None
+            and self.active_day is not None
+            and self.active_day <= self.completed_day
+        ):
+            raise ValueError("active_day must be after completed_day")
+        if self.cursor is not None and self.active_day is None:
+            raise ValueError("cursor requires an active_day")
+        return self
+
+
+class ProviderCheckpoint(DomainRecord):
+    provider: Text
+    last_success_at: UtcDatetime | None = None
+    window_start: UtcDatetime | None = None
+    window_end: UtcDatetime | None = None
+    cursor: Text | None = None
+
+    @model_validator(mode="after")
+    def _checkpoint_window(self) -> Self:
+        if (self.window_start is None) != (self.window_end is None):
+            raise ValueError("window_start and window_end must be set together")
+        if (
+            self.window_start is not None
+            and self.window_end is not None
+            and self.window_end < self.window_start
+        ):
+            raise ValueError("window_end is before window_start")
+        if self.cursor is not None and self.window_start is None:
+            raise ValueError("cursor requires an active window")
+        return self
+
+
+class PipelineWriteBatch(DomainRecord):
+    raw_articles: tuple[RawArticle, ...] = ()
+    articles: tuple[NormalizedArticle, ...] = ()
+    events: tuple[Event, ...] = ()
+    nlp_results: tuple[NLPResult, ...] = ()
+    clusters: tuple[NarrativeCluster, ...] = ()
+    cluster_assignments: tuple[ClusterAssignment, ...] = ()
+    gti_records: tuple[GTIRecord, ...] = ()
+    market_observations: tuple[MarketObservation, ...] = ()
+    feature_vectors: tuple[FeatureVector, ...] = ()
+    predictions: tuple[Prediction, ...] = ()
+    asset_mappings: tuple[RegionAssetMapping, ...] = ()
+    quarantined_articles: tuple[QuarantinedArticleRecord, ...] = ()
+    ingestion_progress: tuple[IngestionProgress, ...] = ()
+    provider_checkpoints: tuple[ProviderCheckpoint, ...] = ()
+
+
+class SanitizedError(DomainRecord):
+    code: Text
+    message: Text
+
+
+class StageResult(DomainRecord):
+    stage_name: Text
+    status: StageStatus
+    started_at: UtcDatetime
+    finished_at: UtcDatetime
+    records_processed: Annotated[int, Field(ge=0)] = 0
+    error_count: Annotated[int, Field(ge=0)] = 0
+    errors: tuple[SanitizedError, ...] = ()
+
+    @model_validator(mode="after")
+    def _consistent_result(self) -> Self:
+        if self.finished_at < self.started_at:
+            raise ValueError("finished_at is before started_at")
+        if self.error_count < len(self.errors):
+            raise ValueError("error_count cannot be less than the number of error details")
+        if self.status is StageStatus.SUCCEEDED and self.error_count:
+            raise ValueError("a successful stage cannot contain errors")
+        if self.status is StageStatus.PARTIAL and not self.error_count:
+            raise ValueError("a partial stage must contain at least one error")
+        if self.status is StageStatus.FAILED and not self.error_count:
+            raise ValueError("a failed stage must contain at least one error")
+        return self
+
+
 class JobRun(DomainRecord):
     job_name: Text
     status: JobStatus
     started_at: UtcDatetime | None = None
     finished_at: UtcDatetime | None = None
     records_processed: Annotated[int, Field(ge=0)] = 0
+    error_count: Annotated[int, Field(ge=0)] = 0
+    errors: tuple[SanitizedError, ...] = ()
     error_summary: str | None = None
 
     @model_validator(mode="after")
-    def _finish_time_matches_status(self) -> Self:
+    def _consistent_run(self) -> Self:
         if (self.status in TERMINAL_JOB_STATUSES) != (self.finished_at is not None):
             raise ValueError("finished_at is required for, and only for, a finished job")
         if self.started_at and self.finished_at and self.finished_at < self.started_at:
             raise ValueError("finished_at is before started_at")
+        if self.error_count < len(self.errors):
+            raise ValueError("error_count cannot be less than the number of error details")
+        if self.status is JobStatus.SUCCEEDED and self.error_count:
+            raise ValueError("a successful job cannot contain errors")
+        if self.status is JobStatus.PARTIAL and not self.error_count:
+            raise ValueError("a partial job must contain at least one error")
+        if self.status is JobStatus.FAILED and not self.error_count:
+            raise ValueError("a failed job must contain at least one error")
         return self

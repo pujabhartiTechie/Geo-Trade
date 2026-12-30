@@ -80,12 +80,21 @@ def assert_rejected(session: Session, *rows) -> None:
 def test_all_core_tables_exist(session):
     assert set(inspect(session.get_bind()).get_table_names()) == {
         "articles",
+        "raw_articles",
         "events",
         "nlp_results",
+        "narrative_clusters",
+        "cluster_assignments",
         "gti_records",
         "market_observations",
+        "feature_vectors",
         "predictions",
         "job_runs",
+        "stage_results",
+        "region_asset_mappings",
+        "quarantined_articles",
+        "ingestion_progress",
+        "provider_checkpoints",
     }
 
 

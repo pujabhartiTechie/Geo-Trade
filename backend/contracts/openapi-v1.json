@@ -1,0 +1,1496 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "GeoTrade Dashboard API",
+    "version": "1.0.0",
+    "description": "Read-only dashboard contract. Implementations read cache/repositories only; they never trigger ingestion or inference."
+  },
+  "servers": [
+    {
+      "url": "/"
+    }
+  ],
+  "paths": {
+    "/api/v1/dashboard/summary": {
+      "get": {
+        "operationId": "getDashboardSummary",
+        "summary": "Read the globe summary",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/DashboardSummary"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidParameter"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/StorageUnavailable"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/dashboard/events": {
+      "get": {
+        "operationId": "listDashboardEvents",
+        "summary": "List stored events",
+        "description": "category is the stored event_type. arc is null unless source and target endpoints are stored; endpoints are not inferred.",
+        "parameters": [
+          {
+            "name": "region",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "$ref": "#/components/parameters/From"
+          },
+          {
+            "$ref": "#/components/parameters/To"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Offset"
+          }
+        ],
+        "description": "Ordered by occurred_at descending, null timestamps last, then event_id ascending.",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Events"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidParameter"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/StorageUnavailable"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/dashboard/events/{event_id}": {
+      "get": {
+        "operationId": "getDashboardEvent",
+        "summary": "Read one stored event",
+        "parameters": [
+          {
+            "name": "event_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/EventDetail"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidParameter"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/StorageUnavailable"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/dashboard/regions": {
+      "get": {
+        "operationId": "listDashboardRegions",
+        "summary": "List regions with stored data",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Regions"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidParameter"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/StorageUnavailable"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/dashboard/regions/{region}/details": {
+      "get": {
+        "operationId": "getRegionDetails",
+        "summary": "Read a region's stored events, assets, GTI, and predictions",
+        "parameters": [
+          {
+            "name": "region",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/RegionDetails"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidParameter"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/StorageUnavailable"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/dashboard/gti": {
+      "get": {
+        "operationId": "listGtiRecords",
+        "summary": "List stored GTI records",
+        "parameters": [
+          {
+            "name": "region",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "$ref": "#/components/parameters/From"
+          },
+          {
+            "$ref": "#/components/parameters/To"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Offset"
+          }
+        ],
+        "description": "Ordered by day descending, then region ascending.",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/GTI"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidParameter"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/StorageUnavailable"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/market/predictions": {
+      "get": {
+        "operationId": "listMarketPredictions",
+        "summary": "List stored model predictions",
+        "description": "Optional exact-match filters are instrument, region, and horizon. Results are ordered by timestamp descending, then instrument, region, horizon, model_version, and feature_version ascending. Horizon values are configured by the model integration; this API defines no default horizon.",
+        "parameters": [
+          {
+            "name": "instrument",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "region",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "horizon",
+            "in": "query",
+            "description": "Exact match; valid values are supplied by the model integration.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Offset"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/MarketPredictions"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidParameter"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/StorageUnavailable"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/market/timeline": {
+      "get": {
+        "operationId": "getMarketTimeline",
+        "summary": "Read stored observations and predictions over a UTC range",
+        "parameters": [
+          {
+            "name": "instrument",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "$ref": "#/components/parameters/FromRequired"
+          },
+          {
+            "$ref": "#/components/parameters/ToRequired"
+          }
+        ],
+        "description": "The range is inclusive. from must not be later than to. Observations and predictions are ordered timestamp ascending.",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/MarketTimeline"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidParameter"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/StorageUnavailable"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/system/status": {
+      "get": {
+        "operationId": "getSystemStatus",
+        "summary": "Read system status",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/SystemStatus"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidParameter"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/StorageUnavailable"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "parameters": {
+      "From": {
+        "name": "from",
+        "in": "query",
+        "description": "Inclusive, timezone-aware RFC 3339 timestamp normalized to UTC.",
+        "schema": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "To": {
+        "name": "to",
+        "in": "query",
+        "description": "Inclusive, timezone-aware RFC 3339 timestamp normalized to UTC.",
+        "schema": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "FromRequired": {
+        "name": "from",
+        "in": "query",
+        "required": true,
+        "description": "Inclusive, timezone-aware RFC 3339 timestamp normalized to UTC.",
+        "schema": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "ToRequired": {
+        "name": "to",
+        "in": "query",
+        "required": true,
+        "description": "Inclusive, timezone-aware RFC 3339 timestamp normalized to UTC.",
+        "schema": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "Limit": {
+        "name": "limit",
+        "in": "query",
+        "description": "Maximum items to return.",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 20
+        }
+      },
+      "Offset": {
+        "name": "offset",
+        "in": "query",
+        "description": "Zero-based offset into the filtered, ordered result set.",
+        "schema": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0
+        }
+      }
+    },
+    "responses": {
+      "InvalidParameter": {
+        "description": "Invalid parameter syntax, bounds, or range.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiErrorResponse"
+            },
+            "example": {
+              "error": {
+                "code": "INVALID_PARAMETER",
+                "message": "The request parameters are invalid.",
+                "request_id": "demo-request-id"
+              }
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "Requested singular record does not exist.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiErrorResponse"
+            },
+            "example": {
+              "error": {
+                "code": "NOT_FOUND",
+                "message": "The requested record was not found.",
+                "request_id": "demo-request-id"
+              }
+            }
+          }
+        }
+      },
+      "StorageUnavailable": {
+        "description": "Cache and repository reads could not supply the request.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiErrorResponse"
+            },
+            "example": {
+              "error": {
+                "code": "STORAGE_UNAVAILABLE",
+                "message": "Stored data is temporarily unavailable.",
+                "request_id": "demo-request-id"
+              }
+            }
+          }
+        }
+      },
+      "InternalError": {
+        "description": "Unexpected server error. The response never includes an internal stack trace.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiErrorResponse"
+            },
+            "example": {
+              "error": {
+                "code": "INTERNAL_ERROR",
+                "message": "An unexpected error occurred.",
+                "request_id": "demo-request-id"
+              }
+            }
+          }
+        }
+      },
+      "DashboardSummary": {
+        "description": "Stored globe summary; nullable values are unavailable, not zero.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/DashboardSummaryResponse"
+            },
+            "examples": {
+              "demoNoData": {
+                "summary": "Demo no-data payload; no production metrics",
+                "value": {
+                  "freshness": {
+                    "generated_at": "2026-01-01T00:00:00Z",
+                    "data_as_of": null,
+                    "stale": false,
+                    "no_data": true,
+                    "data_mode": "DEMO"
+                  },
+                  "global_gti": null,
+                  "active_events_count": 0,
+                  "regions_count": 0,
+                  "top_events": []
+                }
+              }
+            }
+          }
+        }
+      },
+      "Events": {
+        "description": "Stored dashboard events.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/EventsResponse"
+            },
+            "examples": {
+              "demoNoData": {
+                "summary": "Demo no-data payload",
+                "value": {
+                  "freshness": {
+                    "generated_at": "2026-01-01T00:00:00Z",
+                    "data_as_of": null,
+                    "stale": false,
+                    "no_data": true,
+                    "data_mode": "DEMO"
+                  },
+                  "pagination": {
+                    "offset": 0,
+                    "limit": 20,
+                    "total": 0,
+                    "has_more": false
+                  },
+                  "items": []
+                }
+              }
+            }
+          }
+        }
+      },
+      "EventDetail": {
+        "description": "One stored event.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/EventDetailResponse"
+            },
+            "examples": {
+              "demoRecord": {
+                "summary": "Explicit demo event shape; values are not production data",
+                "value": {
+                  "freshness": {
+                    "generated_at": "2026-01-01T00:00:00Z",
+                    "data_as_of": null,
+                    "stale": false,
+                    "no_data": false,
+                    "data_mode": "DEMO"
+                  },
+                  "event": {
+                    "event_id": 1,
+                    "event_type": "DEMO_EVENT",
+                    "category": "DEMO_EVENT",
+                    "title": "Demo event",
+                    "summary": null,
+                    "region": null,
+                    "country_code": null,
+                    "occurred_at": null,
+                    "severity": null,
+                    "arc": null
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "Regions": {
+        "description": "Regions with stored data.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RegionsResponse"
+            },
+            "examples": {
+              "demoNoData": {
+                "summary": "Demo no-data payload",
+                "value": {
+                  "freshness": {
+                    "generated_at": "2026-01-01T00:00:00Z",
+                    "data_as_of": null,
+                    "stale": false,
+                    "no_data": true,
+                    "data_mode": "DEMO"
+                  },
+                  "items": []
+                }
+              }
+            }
+          }
+        }
+      },
+      "RegionDetails": {
+        "description": "Stored region-to-asset mappings, events, GTI, and predictions.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RegionDetailsResponse"
+            },
+            "examples": {
+              "demoNoData": {
+                "summary": "Demo no-data payload",
+                "value": {
+                  "freshness": {
+                    "generated_at": "2026-01-01T00:00:00Z",
+                    "data_as_of": null,
+                    "stale": false,
+                    "no_data": true,
+                    "data_mode": "DEMO"
+                  },
+                  "region": "DEMO_REGION",
+                  "assets": [],
+                  "events": [],
+                  "latest_gti": null,
+                  "predictions": []
+                }
+              }
+            }
+          }
+        }
+      },
+      "GTI": {
+        "description": "Stored GTI records. No record is not a NO_DATA record.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/GTIResponse"
+            },
+            "examples": {
+              "demoNoData": {
+                "summary": "Demo no-data payload; no GTI values",
+                "value": {
+                  "freshness": {
+                    "generated_at": "2026-01-01T00:00:00Z",
+                    "data_as_of": null,
+                    "stale": false,
+                    "no_data": true,
+                    "data_mode": "DEMO"
+                  },
+                  "pagination": {
+                    "offset": 0,
+                    "limit": 20,
+                    "total": 0,
+                    "has_more": false
+                  },
+                  "items": []
+                }
+              }
+            }
+          }
+        }
+      },
+      "MarketPredictions": {
+        "description": "Stored model predictions; no inference is run by this endpoint.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/MarketPredictionsResponse"
+            },
+            "examples": {
+              "demoNoData": {
+                "summary": "Demo no-data payload; no confidence or prediction values",
+                "value": {
+                  "freshness": {
+                    "generated_at": "2026-01-01T00:00:00Z",
+                    "data_as_of": null,
+                    "stale": false,
+                    "no_data": true,
+                    "data_mode": "DEMO"
+                  },
+                  "pagination": {
+                    "offset": 0,
+                    "limit": 20,
+                    "total": 0,
+                    "has_more": false
+                  },
+                  "items": []
+                }
+              }
+            }
+          }
+        }
+      },
+      "MarketTimeline": {
+        "description": "Stored market observations and predictions for one instrument and UTC range.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/MarketTimelineResponse"
+            },
+            "examples": {
+              "demoNoData": {
+                "summary": "Demo no-data payload; no market values",
+                "value": {
+                  "freshness": {
+                    "generated_at": "2026-01-01T00:00:00Z",
+                    "data_as_of": null,
+                    "stale": false,
+                    "no_data": true,
+                    "data_mode": "DEMO"
+                  },
+                  "instrument": "DEMO_INSTRUMENT",
+                  "observations": [],
+                  "predictions": []
+                }
+              }
+            }
+          }
+        }
+      },
+      "SystemStatus": {
+        "description": "Read-only status and last successful run summary.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/SystemStatusResponse"
+            },
+            "examples": {
+              "demoStatus": {
+                "summary": "Explicit demo status shape",
+                "value": {
+                  "checked_at": "2026-01-01T00:00:00Z",
+                  "state": "DEGRADED",
+                  "last_successful_run": null,
+                  "storage_available": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "FreshnessMetadata": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "generated_at",
+          "data_as_of",
+          "stale",
+          "no_data",
+          "data_mode"
+        ],
+        "properties": {
+          "generated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "data_as_of": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "stale": {
+            "type": "boolean"
+          },
+          "no_data": {
+            "type": "boolean"
+          },
+          "data_mode": {
+            "type": "string",
+            "enum": [
+              "CACHE",
+              "DATABASE",
+              "DEMO"
+            ]
+          }
+        }
+      },
+      "PaginationMetadata": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "offset",
+          "limit",
+          "total",
+          "has_more"
+        ],
+        "properties": {
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "has_more": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ApiError": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "message",
+          "request_id"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 1
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1
+          },
+          "request_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ApiErrorResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ApiError"
+          }
+        }
+      },
+      "EventArc": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "source",
+          "target"
+        ],
+        "properties": {
+          "source": {
+            "type": "string",
+            "minLength": 1
+          },
+          "target": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "DashboardEvent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "event_id",
+          "event_type",
+          "category",
+          "title",
+          "summary",
+          "region",
+          "country_code",
+          "occurred_at",
+          "severity",
+          "arc"
+        ],
+        "properties": {
+          "event_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "event_type": {
+            "type": "string",
+            "minLength": 1
+          },
+          "category": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "region": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "country_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "occurred_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "severity": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 1
+          },
+          "arc": {
+            "description": "Null when the stored event has no arc endpoints; endpoints are not inferred.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EventArc"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "GTIItem": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "day",
+          "scope",
+          "region",
+          "status",
+          "score",
+          "components",
+          "formula_version",
+          "calculated_at"
+        ],
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date"
+          },
+          "scope": {
+            "type": "string",
+            "minLength": 1
+          },
+          "region": {
+            "type": "string",
+            "minLength": 1
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "OK",
+              "NO_DATA"
+            ]
+          },
+          "score": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 100
+          },
+          "components": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            }
+          },
+          "formula_version": {
+            "type": "string",
+            "minLength": 1
+          },
+          "calculated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PredictionItem": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "instrument",
+          "region",
+          "timestamp",
+          "horizon",
+          "volatility_risk",
+          "bias",
+          "risk_regime",
+          "confidence",
+          "model_version",
+          "feature_version"
+        ],
+        "properties": {
+          "instrument": {
+            "type": "string",
+            "minLength": 1
+          },
+          "region": {
+            "type": "string",
+            "minLength": 1
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "horizon": {
+            "type": "string",
+            "minLength": 1
+          },
+          "volatility_risk": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "bias": {
+            "type": "string",
+            "enum": [
+              "BULLISH",
+              "BEARISH",
+              "NEUTRAL"
+            ]
+          },
+          "risk_regime": {
+            "type": "string",
+            "enum": [
+              "LOW",
+              "MEDIUM",
+              "HIGH"
+            ]
+          },
+          "confidence": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "model_version": {
+            "type": "string",
+            "minLength": 1
+          },
+          "feature_version": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "MarketObservationItem": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "instrument",
+          "timestamp",
+          "open",
+          "high",
+          "low",
+          "close",
+          "period_return",
+          "volatility"
+        ],
+        "properties": {
+          "instrument": {
+            "type": "string",
+            "minLength": 1
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "open": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "high": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "low": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "close": {
+            "type": "number"
+          },
+          "period_return": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "volatility": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          }
+        }
+      },
+      "RegionSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "region",
+          "event_count",
+          "latest_gti"
+        ],
+        "properties": {
+          "region": {
+            "type": "string",
+            "minLength": 1
+          },
+          "event_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "latest_gti": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GTIItem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "AssetMapping": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "instrument",
+          "asset_class",
+          "display_name"
+        ],
+        "properties": {
+          "instrument": {
+            "type": "string",
+            "minLength": 1
+          },
+          "asset_class": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "JobRunSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "job_name",
+          "status",
+          "started_at",
+          "finished_at",
+          "records_processed",
+          "error_count"
+        ],
+        "properties": {
+          "job_name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "SCHEDULED",
+              "QUEUED",
+              "RUNNING",
+              "RETRYING",
+              "SUCCEEDED",
+              "PARTIAL",
+              "FAILED"
+            ]
+          },
+          "started_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "finished_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "records_processed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "error_count": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "DashboardSummaryResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "freshness",
+          "global_gti",
+          "active_events_count",
+          "regions_count",
+          "top_events"
+        ],
+        "properties": {
+          "freshness": {
+            "$ref": "#/components/schemas/FreshnessMetadata"
+          },
+          "global_gti": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GTIItem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "active_events_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "regions_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "top_events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardEvent"
+            }
+          }
+        }
+      },
+      "EventsResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "freshness",
+          "pagination",
+          "items"
+        ],
+        "properties": {
+          "freshness": {
+            "$ref": "#/components/schemas/FreshnessMetadata"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/PaginationMetadata"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardEvent"
+            }
+          }
+        }
+      },
+      "EventDetailResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "freshness",
+          "event"
+        ],
+        "properties": {
+          "freshness": {
+            "$ref": "#/components/schemas/FreshnessMetadata"
+          },
+          "event": {
+            "$ref": "#/components/schemas/DashboardEvent"
+          }
+        }
+      },
+      "RegionsResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "freshness",
+          "items"
+        ],
+        "properties": {
+          "freshness": {
+            "$ref": "#/components/schemas/FreshnessMetadata"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RegionSummary"
+            }
+          }
+        }
+      },
+      "RegionDetailsResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "freshness",
+          "region",
+          "assets",
+          "events",
+          "latest_gti",
+          "predictions"
+        ],
+        "properties": {
+          "freshness": {
+            "$ref": "#/components/schemas/FreshnessMetadata"
+          },
+          "region": {
+            "type": "string",
+            "minLength": 1
+          },
+          "assets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssetMapping"
+            }
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardEvent"
+            }
+          },
+          "latest_gti": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GTIItem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "predictions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PredictionItem"
+            }
+          }
+        }
+      },
+      "GTIResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "freshness",
+          "pagination",
+          "items"
+        ],
+        "properties": {
+          "freshness": {
+            "$ref": "#/components/schemas/FreshnessMetadata"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/PaginationMetadata"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GTIItem"
+            }
+          }
+        }
+      },
+      "MarketPredictionsResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "freshness",
+          "pagination",
+          "items"
+        ],
+        "properties": {
+          "freshness": {
+            "$ref": "#/components/schemas/FreshnessMetadata"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/PaginationMetadata"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PredictionItem"
+            }
+          }
+        }
+      },
+      "MarketTimelineResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "freshness",
+          "instrument",
+          "observations",
+          "predictions"
+        ],
+        "properties": {
+          "freshness": {
+            "$ref": "#/components/schemas/FreshnessMetadata"
+          },
+          "instrument": {
+            "type": "string",
+            "minLength": 1
+          },
+          "observations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MarketObservationItem"
+            }
+          },
+          "predictions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PredictionItem"
+            }
+          }
+        }
+      },
+      "SystemStatusResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "checked_at",
+          "state",
+          "last_successful_run",
+          "storage_available"
+        ],
+        "properties": {
+          "checked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "HEALTHY",
+              "DEGRADED",
+              "UNAVAILABLE"
+            ]
+          },
+          "last_successful_run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobRunSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "storage_available": {
+            "type": "boolean"
+          }
+        }
+      }
+    }
+  }
+}
