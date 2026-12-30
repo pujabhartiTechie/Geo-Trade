@@ -243,11 +243,6 @@ class DashboardService:
 
     def system_status(self) -> SystemStatusResponse:
         snapshot, _ = self._snapshot()
-        latest_run = max(
-            snapshot.job_runs,
-            key=lambda run: run.started_at or datetime.min.replace(tzinfo=UTC),
-            default=None,
-        )
         last_success = max(
             (
                 run
@@ -257,9 +252,17 @@ class DashboardService:
             key=lambda run: run.finished_at or datetime.min.replace(tzinfo=UTC),
             default=None,
         )
+        latest_by_job: dict[str, JobRun] = {}
+        for run in snapshot.job_runs:
+            current = latest_by_job.get(run.job_name)
+            if current is None or (run.started_at or datetime.min.replace(tzinfo=UTC)) > (
+                current.started_at or datetime.min.replace(tzinfo=UTC)
+            ):
+                latest_by_job[run.job_name] = run
         state = (
             ServiceState.HEALTHY
-            if latest_run and latest_run.status is JobStatus.SUCCEEDED
+            if latest_by_job
+            and all(run.status is JobStatus.SUCCEEDED for run in latest_by_job.values())
             else ServiceState.DEGRADED
         )
         return SystemStatusResponse(

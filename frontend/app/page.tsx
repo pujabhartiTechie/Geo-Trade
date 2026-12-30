@@ -87,6 +87,11 @@ export default function DashboardPage() {
   const [knownCategories, setKnownCategories] = useState<string[]>([]);
   const [selectedSignalTab, setSelectedSignalTab] = useState("OVERVIEW");
 
+  function selectCategory(category: string) {
+    setSelectedCategory(category);
+    setSelectedEventId(null);
+  }
+
   const summaryPath = "/api/v1/dashboard/summary";
   const regionsPath = "/api/v1/dashboard/regions";
   const eventsPath = withQuery("/api/v1/dashboard/events", {
@@ -133,13 +138,14 @@ export default function DashboardPage() {
   const system = useApiResource<SystemStatusResponse>("/api/v1/system/status");
 
   useEffect(() => {
-    const returnedCategories = events.data?.items.map((item) => item.category) ?? [];
+    const currentEvents = events.dataPath === eventsPath ? events.data : null;
+    const returnedCategories = currentEvents?.items.map((item) => item.category) ?? [];
     if (returnedCategories.length > 0) {
       setKnownCategories((previous) =>
         Array.from(new Set([...previous, ...returnedCategories]))
       );
     }
-  }, [events.data]);
+  }, [events.data, events.dataPath, eventsPath]);
 
   useEffect(() => {
     if (
@@ -155,8 +161,9 @@ export default function DashboardPage() {
     );
   }, [detailsPath, regionDetails.data, regionDetails.dataPath]);
 
+  const activeEventsResponse = events.dataPath === eventsPath ? events.data : null;
   const activeEvents =
-    events.data?.items.filter(
+    activeEventsResponse?.items.filter(
       (event) => !selectedCategory || event.category === selectedCategory
     ) ?? [];
   const focusedEvent =
@@ -187,6 +194,8 @@ export default function DashboardPage() {
     ])
   );
   const activeTimeline = timeline.dataPath === timelinePath ? timeline.data : null;
+  const activeEventDetail =
+    eventDetail.dataPath === eventDetailPath ? eventDetail.data : null;
   const marketObservations = activeTimeline?.observations ?? [];
   const latestObservation = marketObservations[marketObservations.length - 1] ?? null;
   const marketChartPoints = marketPlotPoints(
@@ -200,7 +209,7 @@ export default function DashboardPage() {
   const hasDemoConfig = apiConfig.demo;
   const hasDemoResponse = [
     summary.data?.freshness.data_mode,
-    events.data?.freshness.data_mode,
+    activeEventsResponse?.freshness.data_mode,
     regions.data?.freshness.data_mode,
     regionDetails.data?.freshness.data_mode,
     gti.data?.freshness.data_mode,
@@ -324,7 +333,7 @@ export default function DashboardPage() {
             <WorldMap
               selected={selectedRegion || "All regions"}
               onSelect={setSelectedCountry}
-              events={events.data?.items ?? []}
+              events={activeEvents}
             />
             <div className="geo-map-legend">
               <strong>EVENT SEVERITY</strong>
@@ -423,12 +432,12 @@ export default function DashboardPage() {
           <aside className="ai-filter-rail">
             <div className="ai-filter-group">
               <span className="eyebrow">EVENT CATEGORY</span>
-              <button className={!selectedCategory ? "ai-filter-active" : ""} onClick={() => setSelectedCategory("")}>All categories</button>
+              <button className={!selectedCategory ? "ai-filter-active" : ""} onClick={() => selectCategory("")}>All categories</button>
               {knownCategories.map((category) => (
                 <button
                   className={selectedCategory === category ? "ai-filter-active" : ""}
                   key={category}
-                  onClick={() => setSelectedCategory(category)}
+                  onClick={() => selectCategory(category)}
                 >
                   {category.replaceAll("_", " ")}
                 </button>
@@ -516,7 +525,7 @@ export default function DashboardPage() {
                   <article className="ai-trigger-card">
                     <span>STORED EVENT</span>
                     <strong>{focusedEvent.title}</strong>
-                    <p>{focusedEvent.summary ?? "The dashboard API did not provide an event summary."}</p>
+                    <p>{focusedEvent.summary ?? "No source summary is stored for this event."}</p>
                   </article>
                   <div className="ai-fact-grid">
                     <div><span>EVENT TYPE</span><strong>{focusedEvent.category.replaceAll("_", " ")}</strong></div>
@@ -544,15 +553,15 @@ export default function DashboardPage() {
                 </button>
                 <div className="map-live-tag">
                   <span className="pulse-dot" />
-                  {events.data?.freshness.no_data
+                  {activeEventsResponse?.freshness.no_data
                     ? "NO STORED EVENTS"
-                    : `${events.data?.pagination.total ?? "…"} STORED EVENTS`}
+                    : `${activeEventsResponse?.pagination.total ?? "…"} STORED EVENTS`}
                 </div>
               </div>
               <WorldMap
                 selected={selectedRegion || "All regions"}
                 onSelect={setSelectedCountry}
-                events={events.data?.items ?? []}
+                events={activeEvents}
               />
               <section className="region-picker panel-card">
                 <label htmlFor="region-select">Select stored-data region</label>
@@ -744,14 +753,14 @@ export default function DashboardPage() {
                   <h2>Recent activity</h2>
                 </div>
               </div>
-              {events.data?.freshness && (
-                <FreshnessLine freshness={events.data.freshness} />
+              {activeEventsResponse?.freshness && (
+                <FreshnessLine freshness={activeEventsResponse.freshness} />
               )}
               <ApiResourceStatus resource={events} path={eventsPath} />
               <div className="category-filter" aria-label="Event categories">
                 <button
                   className={selectedCategory === "" ? "filter-active" : ""}
-                  onClick={() => setSelectedCategory("")}
+                  onClick={() => selectCategory("")}
                 >
                   All
                 </button>
@@ -759,22 +768,22 @@ export default function DashboardPage() {
                   <button
                     key={category}
                     className={selectedCategory === category ? "filter-active" : ""}
-                    onClick={() => setSelectedCategory(category)}
+                    onClick={() => selectCategory(category)}
                   >
                     {category}
                   </button>
                 ))}
               </div>
-              {events.data &&
-              (events.data.freshness.no_data || activeEvents.length === 0) ? (
+              {activeEventsResponse &&
+              (activeEventsResponse.freshness.no_data || activeEvents.length === 0) ? (
                 <EmptyState
                   message={
-                    events.data?.freshness.no_data
+                    activeEventsResponse.freshness.no_data
                       ? "The API reports no event data."
                       : "No matching events."
                   }
                 />
-              ) : events.data ? (
+              ) : activeEventsResponse ? (
                 <div className="event-list">
                   {activeEvents.map((event) => (
                     <button
@@ -802,14 +811,14 @@ export default function DashboardPage() {
                     ×
                   </button>
                   <h3>Event detail</h3>
-                  {eventDetail.data?.freshness && (
-                    <FreshnessLine freshness={eventDetail.data.freshness} />
+                  {activeEventDetail?.freshness && (
+                    <FreshnessLine freshness={activeEventDetail.freshness} />
                   )}
                   <ApiResourceStatus resource={eventDetail} path={eventDetailPath} />
-                  {eventDetail.data && (
+                  {activeEventDetail && (
                     <>
-                      <strong>{eventDetail.data.event.title}</strong>
-                      <p>{eventDetail.data.event.summary ?? "Summary unavailable."}</p>
+                      <strong>{activeEventDetail.event.title}</strong>
+                      <p>{activeEventDetail.event.summary ?? "No source summary is stored for this event."}</p>
                     </>
                   )}
                 </section>
@@ -915,7 +924,7 @@ export default function DashboardPage() {
           </div>
           <div className="dock-feed-state">
             <span>{systemState}</span>
-            <small>{events.data?.pagination.total ?? 0} EVENTS STORED</small>
+            <small>{activeEventsResponse?.pagination.total ?? 0} EVENTS STORED</small>
           </div>
         </section>
       )}
@@ -1026,7 +1035,7 @@ export default function DashboardPage() {
           <select
             id="category-select"
             value={selectedCategory}
-            onChange={(event) => setSelectedCategory(event.target.value)}
+            onChange={(event) => selectCategory(event.target.value)}
           >
             <option value="">All categories</option>
             {knownCategories.map((category) => (

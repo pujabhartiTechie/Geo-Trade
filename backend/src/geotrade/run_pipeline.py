@@ -13,8 +13,8 @@ from geotrade.db.engine import make_engine
 from geotrade.db.repositories import SqlAlchemyStore
 from geotrade.db.tables import Base
 from geotrade.domain import JobStatus
-from geotrade.ingestion.analysis import ArticleAnalysisStage
 from geotrade.ingestion.adapters import YFinanceAdapter
+from geotrade.ingestion.analysis import ArticleAnalysisStage
 from geotrade.ingestion.settings import (
     INSTRUMENT_SYMBOLS,
     MarketIngestionSettings,
@@ -59,6 +59,11 @@ def main() -> int:
             f"{analysis_job.status} ({analysis_job.records_processed} records, "
             f"{analysis_job.error_count} errors)"
         )
+        print(
+            "GTI calculation: NOT RUN (approved formula settings and complete source coverage "
+            "are not configured)."
+        )
+        print("Prediction inference: NOT RUN (no trained model artifact is configured).")
 
         configured_instruments = os.getenv("GEOTRADE_MARKET_INSTRUMENTS")
         instruments = (

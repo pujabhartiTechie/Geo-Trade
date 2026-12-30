@@ -123,7 +123,11 @@ adapter for the instruments in `INSTRUMENT_SYMBOLS`; set
 `GEOTRADE_MARKET_INSTRUMENTS` to a comma-separated subset when needed.
 Rule-based classification is uncalibrated. The instrument catalog is global
 and does not imply region-to-asset mappings. The command does not create GTI
-scores or market predictions. Refresh the dashboard after it completes.
+scores or market predictions. GTI calculation requires an approved formula
+configuration and complete source coverage; prediction inference requires a
+configured trained model artifact. Until those are supplied and wired into the
+pipeline, the API correctly returns no GTI record and an empty prediction list.
+Refresh the dashboard after it completes.
 
 ## Database and checks
 

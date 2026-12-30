@@ -6,7 +6,7 @@ from sqlalchemy.exc import OperationalError
 
 from geotrade.api.app import create_app
 from geotrade.config import Settings
-from geotrade.domain import GTIRecord, MarketObservation, Prediction
+from geotrade.domain import GTIRecord, JobRun, JobStatus, MarketObservation, Prediction
 from geotrade.errors import CacheUnavailableError
 from geotrade.read_models import (
     AssetMappingReadModel,
@@ -207,6 +207,118 @@ def test_region_and_market_responses_compose_only_stored_demo_records():
     assert predictions["items"][0]["instrument"] == "DEMO_ASSET"
     assert timeline["observations"][0]["close"] == 1
     assert timeline["predictions"][0]["model_version"] == "demo-fixture"
+
+
+def test_gti_api_distinguishes_no_record_from_a_valid_zero_score():
+    empty = _client().get("/api/v1/dashboard/summary").json()
+    zero_record = GTIRecord(
+        day=NOW.date(),
+        scope="GLOBAL",
+        region="GLOBAL",
+        status="OK",
+        score=0,
+        formula_version="test-formula",
+        calculated_at=NOW,
+    )
+    available = _client(
+        MemoryRepository(
+            DashboardSnapshot(generated_at=NOW, data_as_of=NOW, gti_records=(zero_record,))
+        )
+    ).get("/api/v1/dashboard/summary").json()
+
+    assert empty["global_gti"] is None
+    assert empty["freshness"]["no_data"] is True
+    assert available["global_gti"]["status"] == "OK"
+    assert available["global_gti"]["score"] == 0
+    assert available["freshness"]["no_data"] is False
+
+
+def test_prediction_api_reports_missing_records_as_no_data():
+    response = _client().get("/api/v1/market/predictions")
+
+    assert response.status_code == 200
+    assert response.json()["items"] == []
+    assert response.json()["pagination"]["total"] == 0
+    assert response.json()["freshness"]["no_data"] is True
+
+
+def test_event_summary_is_returned_from_stored_article_projection():
+    event = EventReadModel(
+        event_id=1,
+        event_type="MILITARY_ACTION",
+        title="Stored event headline",
+        summary="Stored source summary.",
+        region="DEMO_REGION",
+        country_code=None,
+        occurred_at=NOW,
+        severity=0.7,
+    )
+    client = _client(
+        MemoryRepository(
+            DashboardSnapshot(generated_at=NOW, data_as_of=NOW, events=(event,))
+        )
+    )
+
+    summary = client.get("/api/v1/dashboard/summary").json()
+    detail = client.get("/api/v1/dashboard/events/1").json()
+
+    assert summary["top_events"][0]["summary"] == "Stored source summary."
+    assert detail["event"]["summary"] == "Stored source summary."
+
+
+def test_event_category_filter_returns_only_matching_category():
+    events = tuple(
+        EventReadModel(
+            event_id=index,
+            event_type=category,
+            title=f"Stored {category.lower()} event",
+            summary=None,
+            region="DEMO_REGION",
+            country_code=None,
+            occurred_at=NOW,
+            severity=0.5,
+        )
+        for index, category in enumerate(("MILITARY_ACTION", "POLITICAL_INSTABILITY"), start=1)
+    )
+    client = _client(
+        MemoryRepository(DashboardSnapshot(generated_at=NOW, data_as_of=NOW, events=events))
+    )
+
+    response = client.get("/api/v1/dashboard/events?category=MILITARY_ACTION").json()
+
+    assert response["pagination"]["total"] == 1
+    assert [item["category"] for item in response["items"]] == ["MILITARY_ACTION"]
+
+
+def test_system_status_degrades_when_any_pipeline_has_a_latest_failed_run():
+    successful_market = JobRun(
+        job_name="market-refresh",
+        status=JobStatus.SUCCEEDED,
+        started_at=NOW,
+        finished_at=NOW,
+    )
+    failed_news = JobRun(
+        job_name="news-refresh",
+        status=JobStatus.FAILED,
+        started_at=NOW,
+        finished_at=NOW,
+        error_count=1,
+        error_summary="provider unavailable",
+    )
+    client = _client(
+        MemoryRepository(
+            DashboardSnapshot(
+                generated_at=NOW,
+                data_as_of=None,
+                job_runs=(successful_market, failed_news),
+            )
+        )
+    )
+
+    response = client.get("/api/v1/system/status").json()
+
+    assert response["storage_available"] is True
+    assert response["state"] == "DEGRADED"
 
 
 def test_prediction_filter_and_pagination_are_validated():
