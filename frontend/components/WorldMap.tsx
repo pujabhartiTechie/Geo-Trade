@@ -75,7 +75,7 @@ export function WorldMap({
             <span className="eyebrow">REGION VIEW</span>
             <h2>Global Map</h2>
           </div>
-          <span className="mode-chip">3D / DATA UNAVAILABLE</span>
+          <span className="mode-chip">3D / EVENT OVERLAY UNAVAILABLE</span>
         </div>
         <GlobeErrorBoundary onFailure={() => setWebGlAvailable(false)}>
           <GlobeMap
@@ -104,7 +104,7 @@ export function WorldMap({
           <span className="eyebrow">REGION VIEW</span>
           <h2>Global Map</h2>
         </div>
-        <span className="mode-chip">2D FALLBACK / DATA UNAVAILABLE</span>
+        <span className="mode-chip">2D FALLBACK / EVENT OVERLAY UNAVAILABLE</span>
       </div>
 
       <div className="map-canvas">

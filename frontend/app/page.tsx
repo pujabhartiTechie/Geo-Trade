@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { ApiResourceStatus, FreshnessLine } from "@/components/ApiStates";
+import { GTITrend } from "@/components/GTITrend";
 import { DemoBanner, EmptyState } from "@/components/States";
 import { WorldMap } from "@/components/WorldMap";
 import { apiConfig } from "@/lib/api-client";
@@ -111,12 +112,18 @@ export default function DashboardPage() {
   }, [events.data]);
 
   useEffect(() => {
-    if (regionDetails.data?.assets.length) {
-      setSelectedInstrument((current) =>
-        current || regionDetails.data?.assets[0]?.instrument || ""
-      );
+    if (
+      !detailsPath ||
+      regionDetails.dataPath !== detailsPath ||
+      !regionDetails.data
+    ) {
+      return;
     }
-  }, [regionDetails.data]);
+    const availableInstruments = regionDetails.data.assets.map((asset) => asset.instrument);
+    setSelectedInstrument((current) =>
+      availableInstruments.includes(current) ? current : availableInstruments[0] ?? ""
+    );
+  }, [detailsPath, regionDetails.data, regionDetails.dataPath]);
 
   const activeEvents =
     events.data?.items.filter(
@@ -132,6 +139,10 @@ export default function DashboardPage() {
       null,
     [gti.data, selectedGtiKey, selectedRegion]
   );
+  const gtiChartRegion =
+    selectedRegion || selectedGti?.region || gti.data?.items[0]?.region;
+  const gtiChartItems =
+    gti.data?.items.filter((item) => item.region === gtiChartRegion) ?? [];
   const assets =
     regionDetails.dataPath === detailsPath ? regionDetails.data?.assets ?? [] : [];
   const riskRegimes = Array.from(
@@ -140,10 +151,19 @@ export default function DashboardPage() {
   const systemState = system.data?.state ?? "UNAVAILABLE";
   const globalGti = summary.data?.global_gti;
   const hasDemoConfig = apiConfig.demo;
+  const hasDemoResponse = [
+    summary.data?.freshness.data_mode,
+    events.data?.freshness.data_mode,
+    regions.data?.freshness.data_mode,
+    regionDetails.data?.freshness.data_mode,
+    gti.data?.freshness.data_mode,
+    predictions.data?.freshness.data_mode,
+    timeline.data?.freshness.data_mode
+  ].includes("DEMO");
 
   return (
     <main className="console" data-testid="dashboard">
-      {hasDemoConfig && <DemoBanner />}
+      {(hasDemoConfig || hasDemoResponse) && <DemoBanner responseDemo={hasDemoResponse} />}
       <header className="topbar">
         <button
           className="brand"
@@ -478,6 +498,12 @@ export default function DashboardPage() {
               </div>
               {gti.data?.freshness && <FreshnessLine freshness={gti.data.freshness} />}
               <ApiResourceStatus resource={gti} path={gtiPath} />
+              {gti.data && gti.data.items.length > 0 && (
+                <GTITrend
+                  region={gtiChartRegion ?? "selected region"}
+                  items={gtiChartItems}
+                />
+              )}
               {gti.data &&
               (gti.data.freshness.no_data || !gti.data.items.length) ? (
                 <EmptyState message="No GTI timeline records." />

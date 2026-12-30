@@ -1,18 +1,32 @@
 import { describe, expect, it, vi, afterEach } from "vitest";
 import { ApiError, getApi } from "../lib/api-client";
+import type { DashboardSummaryResponse } from "../lib/api-types";
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe("getApi", () => {
-  it("returns successful JSON without assuming backend envelope fields", async () => {
+  it("returns the documented summary payload unchanged", async () => {
     vi.stubEnv("NEXT_PUBLIC_GEOTRADE_API_BASE_URL", "https://api.example.test");
+    const payload: DashboardSummaryResponse = {
+      freshness: {
+        generated_at: "2026-12-30T10:00:00Z",
+        data_as_of: null,
+        stale: false,
+        no_data: true,
+        data_mode: "DEMO"
+      },
+      global_gti: null,
+      active_events_count: 0,
+      regions_count: 0,
+      top_events: []
+    };
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
       ok: true,
-      json: async () => ({ timestamp: "2026-12-30T10:00:00Z", mode: "LIVE" })
+      json: async () => payload
     }));
 
-    const result = await getApi<{ timestamp: string; mode: "LIVE" }>("/api/v1/test");
-    expect(result.data).toEqual({ timestamp: "2026-12-30T10:00:00Z", mode: "LIVE" });
+    const result = await getApi<DashboardSummaryResponse>("/api/v1/dashboard/summary");
+    expect(result.data).toEqual(payload);
   });
 
   it("maps HTTP failures", async () => {

@@ -266,6 +266,12 @@ button { color: inherit; }
 .category-filter button.filter-active, .timeline-list button.timeline-active { color: var(--text); border-color: var(--accent); }
 .timeline-list { display: grid; gap: 6px; padding: 12px; }
 .timeline-selection { border-top: 1px solid var(--line); padding: 10px 12px; color: var(--muted); font-size: 12px; }
+.gti-trend { display: block; width: calc(100% - 24px); height: 100px; margin: 8px 12px; }
+.gti-trend line { stroke: var(--line); stroke-width: 1; }
+.gti-trend polyline { fill: none; stroke: var(--accent); stroke-width: 2; }
+.gti-trend circle { fill: var(--accent); }
+.gti-trend text { fill: var(--muted); font-size: 8px; }
+.timeline-note { margin: 12px; color: var(--muted); font-size: 12px; }
 
 .disclaimer {
   position: fixed;

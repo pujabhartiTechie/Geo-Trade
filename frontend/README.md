@@ -1,7 +1,10 @@
 # GeoTrade frontend
 
-The dashboard is a read-only Next.js client. It does not make API requests until
-Dev 1 publishes an OpenAPI document and response examples.
+The dashboard is a read-only Next.js client that consumes the published
+`backend/contracts/openapi-v1.json` response shapes. It calls only the
+versioned GET routes. Narrative-cluster data, event-arc coordinates, and
+country-to-region mappings are not present in the current API contract, so the
+UI labels those capabilities unavailable rather than inferring them.
 
 ## Environment
 
@@ -16,7 +19,7 @@ Do not commit credentials or `.env.local`.
 ## Commands
 
 ```powershell
-npm install
+npm ci
 npm run dev
 npm run test
 npm run typecheck

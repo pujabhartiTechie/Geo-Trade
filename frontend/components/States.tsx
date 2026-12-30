@@ -33,10 +33,12 @@ export function StaleState({ timestamp }: { timestamp: string | null }) {
   );
 }
 
-export function DemoBanner() {
+export function DemoBanner({ responseDemo = false }: { responseDemo?: boolean }) {
   return (
     <div className="demo-banner" role="status">
-      DEMO configuration is enabled; no live provider or API result is implied.
+      {responseDemo
+        ? "API reports DEMO data; values are not live production data."
+        : "DEMO UI configuration is enabled; API response modes are shown separately."}
     </div>
   );
 }
