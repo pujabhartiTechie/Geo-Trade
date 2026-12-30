@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Globe, { type GlobeMethods } from "react-globe.gl";
 import { countryFeatures, type CountryFeature } from "@/lib/countries";
 
+const INITIAL_GLOBE_VIEW = { lat: 20, lng: 0, altitude: 1.55 };
+
 export default function GlobeMap({
   selectedCountry,
   onCountrySelect
@@ -13,17 +15,37 @@ export default function GlobeMap({
 }) {
   const globeRef = useRef<GlobeMethods | undefined>(undefined);
   const containerRef = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(520);
+  const [size, setSize] = useState({ width: 1, height: 1 });
 
   const countries = useMemo(() => countryFeatures, []);
 
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
-    const resize = () => setWidth(Math.max(1, Math.floor(container.clientWidth)));
+    const updateSize = (width: number, height: number) => {
+      const nextSize = {
+        width: Math.max(1, Math.floor(width)),
+        height: Math.max(1, Math.floor(height))
+      };
+      setSize((current) =>
+        current.width === nextSize.width && current.height === nextSize.height
+          ? current
+          : nextSize
+      );
+    };
+    const resize = () => {
+      const bounds = container.getBoundingClientRect();
+      updateSize(bounds.width, bounds.height);
+    };
     resize();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(resize);
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", resize);
+      return () => window.removeEventListener("resize", resize);
+    }
+    const observer = new ResizeObserver((entries) => {
+      const bounds = entries[0]?.contentRect;
+      if (bounds) updateSize(bounds.width, bounds.height);
+    });
     observer.observe(container);
     return () => observer.disconnect();
   }, []);
@@ -34,14 +56,15 @@ export default function GlobeMap({
     globe.controls().autoRotate = true;
     globe.controls().autoRotateSpeed = 0.35;
     globe.controls().enableDamping = true;
+    globe.pointOfView(INITIAL_GLOBE_VIEW, 0);
   }, []);
 
   return (
     <div className="globe-canvas" data-testid="3d-globe" ref={containerRef}>
       <Globe
         ref={globeRef}
-        width={width}
-        height={285}
+        width={size.width}
+        height={Math.max(1, Math.floor(size.height * 0.8))}
         backgroundColor="rgba(7,16,17,0)"
         atmosphereColor="#86bcae"
         atmosphereAltitude={0.12}
@@ -93,7 +116,9 @@ export default function GlobeMap({
         </button>
         <button
           aria-label="Reset globe rotation"
-          onClick={() => globeRef.current?.pointOfView({ lat: 20, lng: 0, altitude: 1.8 }, 300)}
+          onClick={() =>
+            globeRef.current?.pointOfView(INITIAL_GLOBE_VIEW, 300)
+          }
         >
           Reset
         </button>

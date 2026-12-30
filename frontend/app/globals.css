@@ -84,25 +84,27 @@ button { color: inherit; }
 
 .dashboard-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.7fr) 300px;
+  grid-template-columns: minmax(210px, 250px) minmax(0, 1fr) minmax(260px, 300px);
   grid-template-areas:
-    "map signals"
-    "summary signals"
-    "events timeline"
-    "clusters timeline";
+    "region map signals"
+    "summary summary timeline"
+    "events events timeline"
+    "clusters clusters timeline";
   gap: 10px;
   padding: 10px;
 }
+.dashboard-grid > * { min-width: 0; }
 .dashboard-grid[data-view="Geo Map"] {
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-areas: "map";
+  grid-template-columns: minmax(210px, 250px) minmax(0, 1fr);
+  grid-template-areas: "region map";
 }
 .dashboard-grid[data-view="AI Signals"] {
-  grid-template-columns: minmax(0, 1fr) minmax(260px, 0.6fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.6fr);
   grid-template-areas: "signals timeline" "signals events";
 }
-.map-and-region { grid-area: map; display: grid; gap: 10px; min-width: 0; }
+.map-and-region { display: contents; }
 .panel-card { border: 1px solid var(--line); background: var(--panel); padding: 12px; }
+.region-picker { grid-area: region; align-self: start; min-width: 0; }
 .region-picker { display: grid; gap: 8px; color: var(--muted); font-size: 12px; }
 .region-picker select, .market-overlay select, .filter-drawer select {
   border: 1px solid var(--line);
@@ -160,7 +162,13 @@ button { color: inherit; }
   border-radius: 3px;
   min-width: 0;
 }
-.map-panel { grid-area: map; min-height: 390px; }
+.map-panel {
+  grid-area: map;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  height: clamp(460px, 68vh, 680px);
+}
 .signal-panel { grid-area: signals; position: relative; min-height: 390px; }
 .summary-panel { grid-area: summary; min-height: 150px; }
 .events-panel { grid-area: events; min-height: 220px; }
@@ -179,17 +187,19 @@ button { color: inherit; }
 .eyebrow { color: var(--muted); font-size: 9px; letter-spacing: 0.18em; }
 .mode-chip { border: 1px solid var(--warning); color: var(--warning); padding: 4px 7px; font-size: 9px; }
 
-.map-canvas { height: 285px; display: grid; place-items: center; position: relative; overflow: hidden; }
-.map-canvas svg { width: min(720px, 95%); height: 280px; }
+.map-canvas { flex: 1 1 auto; min-height: 0; display: grid; place-items: center; position: relative; overflow: hidden; }
+.map-canvas svg { width: min(900px, 95%); height: min(100%, 420px); }
 .globe-canvas {
-  height: 285px;
+  flex: 1 1 auto;
+  min-height: 0;
   display: grid;
   place-items: center;
   position: relative;
   overflow: hidden;
 }
 .globe-loading {
-  height: 285px;
+  flex: 1 1 auto;
+  min-height: 0;
   display: grid;
   place-items: center;
   color: var(--muted);
@@ -310,7 +320,7 @@ button { color: inherit; }
   .status-strip span:nth-child(2) { display: none; }
   .dashboard-grid {
     grid-template-columns: 1fr;
-    grid-template-areas: "map" "summary" "signals" "events" "timeline" "clusters";
+    grid-template-areas: "region" "map" "summary" "signals" "events" "timeline" "clusters";
   }
   .dashboard-grid[data-view="AI Signals"] {
     grid-template-columns: 1fr;

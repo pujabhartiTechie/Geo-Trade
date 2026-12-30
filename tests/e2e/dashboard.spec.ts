@@ -9,6 +9,28 @@ test("dashboard loads without unsupported recommendations or fabricated values",
   await expect(page.getByText(/BUY|SELL|Portfolio allocation/i)).toHaveCount(0);
 });
 
+test("desktop top row aligns region, globe, and signals without horizontal overflow", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+
+  const layout = await page.evaluate(() => {
+    const region = document.querySelector(".region-picker")?.getBoundingClientRect();
+    const map = document.querySelector(".map-panel")?.getBoundingClientRect();
+    const signals = document.querySelector(".signal-panel")?.getBoundingClientRect();
+    return {
+      regionTop: region?.top,
+      mapTop: map?.top,
+      signalsTop: signals?.top,
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth
+    };
+  });
+
+  expect(layout.regionTop).toBe(layout.mapTop);
+  expect(layout.mapTop).toBe(layout.signalsTop);
+  expect(layout.scrollWidth).toBeLessThanOrEqual(layout.clientWidth);
+});
+
 test("region selection, filters, signal panel, and timeline work", async ({ page }) => {
   await page.goto("/");
 
