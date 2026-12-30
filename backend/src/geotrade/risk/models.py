@@ -175,9 +175,9 @@ def fit_lightgbm_model(
     model_version: str,
     horizon: str,
     trained_at: datetime,
+    num_boost_round: int,
+    num_threads: int,
     feature_schema_version: str | None = None,
-    num_boost_round: int = 100,
-    num_threads: int = 2,
     training_configuration: Mapping[str, str | int | float | bool | None] | None = None,
 ) -> LightGBMPredictionModel:
     """Train explicitly on supplied labels; no model is downloaded or auto-trained."""

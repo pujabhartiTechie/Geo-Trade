@@ -38,6 +38,7 @@ def _trained_model():
         model_version="risk-model-v1",
         feature_version="features-v1",
         trained_at=start + timedelta(days=61),
+        minimum_samples=20,
         training_configuration={"horizon": 5},
     )
     inference = MarketFeatureRow(
@@ -58,8 +59,22 @@ def test_model_round_trips_across_fresh_store_instances_and_predicts(tmp_path):
         "risk-model-v1",
         expected_feature_version="features-v1",
     )
-    before = predict_risk(model, inference, region="GLOBAL", horizon="5D")
-    after = predict_risk(loaded.model, inference, region="GLOBAL", horizon="5D")
+    before = predict_risk(
+        model,
+        inference,
+        region="GLOBAL",
+        horizon="5D",
+        low_threshold=0.3,
+        high_threshold=0.7,
+    )
+    after = predict_risk(
+        loaded.model,
+        inference,
+        region="GLOBAL",
+        horizon="5D",
+        low_threshold=0.3,
+        high_threshold=0.7,
+    )
 
     assert path.is_file()
     assert before == after

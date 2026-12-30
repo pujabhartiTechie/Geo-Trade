@@ -19,12 +19,16 @@ def make_article(title: str, summary: str = "") -> Article:
     )
 
 
+def rule_analyzer() -> RuleBasedAnalyzer:
+    return RuleBasedAnalyzer(minimum_tokens=3, minimum_confidence=0.0)
+
+
 def test_multiple_event_categories_emit_compatible_records():
     article = make_article(
         "Sanctions and missile attack",
         "Ukraine reports a missile attack after new sanctions were announced.",
     )
-    result = RuleBasedAnalyzer().analyze(article, article_id=12)
+    result = rule_analyzer().analyze(article, article_id=12)
 
     assert result.status is AnalysisStatus.ANALYZED
     assert result.result is not None
@@ -37,14 +41,14 @@ def test_multiple_event_categories_emit_compatible_records():
 
 
 def test_empty_or_short_text_is_explicitly_insufficient():
-    outcome = RuleBasedAnalyzer().analyze(make_article("War"), article_id=1)
+    outcome = rule_analyzer().analyze(make_article("War"), article_id=1)
     assert outcome.status is AnalysisStatus.INSUFFICIENT_TEXT
     assert outcome.result is None
     assert outcome.reason
 
 
 def test_sufficient_non_event_text_returns_nlp_result_without_events():
-    outcome = RuleBasedAnalyzer().analyze(
+    outcome = rule_analyzer().analyze(
         make_article("A quiet and ordinary Tuesday in the city"), article_id=5
     )
     assert outcome.status is AnalysisStatus.NO_EVENT
@@ -54,11 +58,11 @@ def test_sufficient_non_event_text_returns_nlp_result_without_events():
 
 def test_sentiment_is_deterministic():
     article = make_article("Peace agreement brings progress and cooperation")
-    outcome = RuleBasedAnalyzer().analyze(article, article_id=2)
+    outcome = rule_analyzer().analyze(article, article_id=2)
     assert outcome.result is not None
     assert outcome.result.sentiment == "POSITIVE"
 
 
 def test_article_id_must_be_positive():
     with pytest.raises(ValueError, match="positive"):
-        RuleBasedAnalyzer().analyze(make_article("Enough words for a story"), article_id=0)
+        rule_analyzer().analyze(make_article("Enough words for a story"), article_id=0)

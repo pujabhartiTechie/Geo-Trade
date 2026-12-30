@@ -21,7 +21,10 @@ def test_cluster_snapshot_restores_membership_duplicate_aliases_and_next_id(tmp_
             (3, "severe tropical storm threatens coastal communities"),
         ]
     )
-    clusterer = IncrementalClusterer(similarity_threshold=0.2)
+    clusterer = IncrementalClusterer(
+        similarity_threshold=0.2,
+        outlier_policy="cluster",
+    )
     start = datetime(2026, 1, 1, tzinfo=UTC)
     clusterer.assign(first, published_at=start)
     clusterer.assign(duplicate, published_at=start + timedelta(days=1))
@@ -61,7 +64,7 @@ def test_missing_and_corrupt_cluster_snapshots_fail_explicitly(tmp_path):
         store.load()
 
     embedding = TfidfEmbedder().fit_transform([(1, "a conflict escalates")])[0]
-    clusterer = IncrementalClusterer()
+    clusterer = IncrementalClusterer(similarity_threshold=0.5, outlier_policy="cluster")
     clusterer.assign(embedding, published_at=datetime(2026, 1, 1, tzinfo=UTC))
     store.save(clusterer)
     path.write_text("broken", encoding="utf-8")
@@ -71,7 +74,7 @@ def test_missing_and_corrupt_cluster_snapshots_fail_explicitly(tmp_path):
 
 def test_invalid_cluster_state_is_not_restored(tmp_path):
     embedding = TfidfEmbedder().fit_transform([(1, "a conflict escalates")])[0]
-    clusterer = IncrementalClusterer()
+    clusterer = IncrementalClusterer(similarity_threshold=0.5, outlier_policy="cluster")
     clusterer.assign(embedding, published_at=datetime(2026, 1, 1, tzinfo=UTC))
     state = clusterer.to_state()
     state["next_id"] = 1
@@ -81,7 +84,11 @@ def test_invalid_cluster_state_is_not_restored(tmp_path):
 
 def test_snapshot_checks_expected_embedding_identity(tmp_path):
     embedding = TfidfEmbedder().fit_transform([(1, "a conflict escalates")])[0]
-    clusterer = IncrementalClusterer(run_id="identity-run")
+    clusterer = IncrementalClusterer(
+        run_id="identity-run",
+        similarity_threshold=0.5,
+        outlier_policy="cluster",
+    )
     clusterer.assign(embedding, published_at=datetime(2026, 1, 1, tzinfo=UTC))
     store = NarrativeClusterStore(tmp_path / "clusters.json")
     store.save(clusterer)

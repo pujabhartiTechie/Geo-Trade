@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Literal
 
-from geotrade.domain import Event
+from geotrade.domain import Event, RegionAssetMapping
 
 
 @dataclass(frozen=True)
@@ -32,6 +32,27 @@ class SignalMappingConfig:
     supported_instruments: tuple[str, ...] = ()
     region_to_assets: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     event_type_to_assets: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+
+    @classmethod
+    def from_region_asset_mappings(
+        cls,
+        mappings: Iterable[RegionAssetMapping],
+        *,
+        supported_instruments: tuple[str, ...],
+        event_type_to_assets: Mapping[str, tuple[str, ...]] | None = None,
+    ) -> SignalMappingConfig:
+        """Build associations from canonical persisted region/instrument records."""
+        instruments_by_region: dict[str, set[str]] = {}
+        for mapping in mappings:
+            instruments_by_region.setdefault(mapping.region, set()).add(mapping.instrument)
+        return cls(
+            supported_instruments=supported_instruments,
+            region_to_assets={
+                region: tuple(sorted(instruments))
+                for region, instruments in instruments_by_region.items()
+            },
+            event_type_to_assets=event_type_to_assets or {},
+        )
 
     def __post_init__(self) -> None:
         supported = tuple(self.supported_instruments)

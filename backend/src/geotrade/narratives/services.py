@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 
 from geotrade.narratives.clustering import (
-    ClusterAssignment,
+    ClusterDecision,
     IncrementalClusterer,
     MembershipResult,
 )
@@ -33,7 +33,7 @@ class ClusterArticleOutcome:
     article_id: int
     status: ClusterArticleStatus
     embedding: TfidfEmbedding | None
-    assignment: ClusterAssignment | None
+    assignment: ClusterDecision | None
     error: str | None = None
 
 
@@ -44,12 +44,12 @@ class NarrativeClusterer:
         self,
         *,
         embedding_service: EmbeddingService | None = None,
-        clusterer: IncrementalClusterer | None = None,
+        clusterer: IncrementalClusterer,
     ) -> None:
         self.embedding_service = (
             embedding_service if embedding_service is not None else EmbeddingService()
         )
-        self.clusterer = clusterer if clusterer is not None else IncrementalClusterer()
+        self.clusterer = clusterer
 
     def fit_assign(
         self,

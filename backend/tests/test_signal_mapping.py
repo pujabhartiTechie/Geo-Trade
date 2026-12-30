@@ -1,6 +1,6 @@
 import pytest
 
-from geotrade.domain import Event
+from geotrade.domain import Event, RegionAssetMapping
 from geotrade.signals import SignalMappingConfig
 
 
@@ -59,3 +59,16 @@ def test_mapping_config_is_immutable_after_validation():
     )
     with pytest.raises(TypeError):
         config.region_to_assets["ASIA"] = ("GOLD",)
+
+
+def test_mapping_can_be_built_from_shared_region_asset_records():
+    config = SignalMappingConfig.from_region_asset_mappings(
+        [
+            RegionAssetMapping(region="EUROPE", instrument="GOLD", asset_class="COMMODITY"),
+            RegionAssetMapping(region="EUROPE", instrument="OIL", asset_class="COMMODITY"),
+        ],
+        supported_instruments=("GOLD", "OIL"),
+    )
+    associations = config.map_event(event())
+    assert [association.instrument for association in associations] == ["GOLD", "OIL"]
+    assert all(association.association_sources == ("region",) for association in associations)

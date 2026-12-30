@@ -21,6 +21,7 @@ from geotrade.risk.prediction_service import (
     PredictionUnavailableReason,
     PredictionValidationError,
     PredictionValidator,
+    RiskRegimeThresholds,
 )
 from geotrade.risk.predictor import (
     TrainedRiskModel,
@@ -75,6 +76,7 @@ __all__ = [
     "PredictionUnavailableReason",
     "PredictionValidationError",
     "PredictionValidator",
+    "RiskRegimeThresholds",
     "PredictionModelStore",
     "RiskModelStore",
     "RiskModelVersionExistsError",

@@ -66,7 +66,7 @@ def fit_risk_model(
     model_version: str,
     feature_version: str,
     trained_at: datetime,
-    minimum_samples: int = 20,
+    minimum_samples: int,
     training_configuration: Mapping[str, str | int | float | bool | None] | None = None,
 ) -> TrainedRiskModel:
     """Fit the explicitly named legacy logistic volatility and direction baseline.
@@ -138,8 +138,8 @@ def predict_risk(
     *,
     region: str,
     horizon: str,
-    low_threshold: float = 0.33,
-    high_threshold: float = 0.66,
+    low_threshold: float,
+    high_threshold: float,
 ) -> Prediction:
     """Generate a legacy baseline Prediction with uncalibrated bias confidence."""
     if feature.feature_version != model.feature_version:
@@ -244,9 +244,9 @@ def make_volatility_spike_labels(
     observations: Sequence[MarketObservation],
     *,
     horizon: int,
-    threshold_lookback: int = 252,
-    quantile: float = 0.9,
-    minimum_history: int = 60,
+    threshold_lookback: int,
+    quantile: float,
+    minimum_history: int,
 ) -> dict[tuple[str, datetime], int]:
     """Label future horizon volatility above a trailing past-only quantile.
 
@@ -291,7 +291,7 @@ def make_bias_labels(
     observations: Sequence[MarketObservation],
     *,
     horizon: int,
-    neutral_band: float = 0.0,
+    neutral_band: float,
 ) -> dict[tuple[str, datetime], Bias]:
     """Label future compounded return as bearish, neutral, or bullish."""
     if horizon < 1:

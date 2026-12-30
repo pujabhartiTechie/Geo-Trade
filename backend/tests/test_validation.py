@@ -33,7 +33,13 @@ def test_walk_forward_splits_are_chronological_and_purged():
 
 
 def test_insufficient_samples_return_an_explicit_empty_report():
-    report = walk_forward_validate(rows(4), [0, 1, 0, 1], n_splits=5, gap=1)
+    report = walk_forward_validate(
+        rows(4),
+        [0, 1, 0, 1],
+        n_splits=5,
+        gap=1,
+        classification_threshold=0.5,
+    )
     assert report.evaluated_folds == 0
     assert report.message == "insufficient_samples_for_requested_walk_forward_splits"
     assert report.mean_brier_score is None
@@ -41,7 +47,7 @@ def test_insufficient_samples_return_an_explicit_empty_report():
 
 
 def test_single_class_test_metrics_are_safe_and_pr_auc_is_undefined():
-    metrics = classification_metrics([0, 0, 0], [0.1, 0.4, 0.2])
+    metrics = classification_metrics([0, 0, 0], [0.1, 0.4, 0.2], threshold=0.5)
     assert metrics.brier_score >= 0.0
     assert metrics.log_loss >= 0.0
     assert metrics.pr_auc is None
@@ -52,7 +58,11 @@ def test_single_class_test_metrics_are_safe_and_pr_auc_is_undefined():
 
 
 def test_classification_metrics_include_thresholded_classification_scores():
-    metrics = classification_metrics([0, 1, 1, 0], [0.2, 0.8, 0.4, 0.7])
+    metrics = classification_metrics(
+        [0, 1, 1, 0],
+        [0.2, 0.8, 0.4, 0.7],
+        threshold=0.5,
+    )
     assert metrics.accuracy == pytest.approx(0.5)
     assert metrics.precision == pytest.approx(0.5)
     assert metrics.recall == pytest.approx(0.5)
@@ -67,6 +77,7 @@ def test_walk_forward_model_is_fitted_only_on_prior_rows():
         labels,
         n_splits=3,
         gap=4,
+        classification_threshold=0.5,
         minimum_train_size=30,
     )
     assert report.evaluated_folds == 3
@@ -88,6 +99,7 @@ def test_logistic_regression_is_only_used_when_explicitly_requested():
         [index % 2 for index in range(80)],
         n_splits=2,
         gap=2,
+        classification_threshold=0.5,
         minimum_train_size=30,
         estimator=LogisticRegression(max_iter=1000, random_state=0),
     )
@@ -96,13 +108,24 @@ def test_logistic_regression_is_only_used_when_explicitly_requested():
 
 def test_invalid_probabilities_and_out_of_order_rows_are_rejected():
     with pytest.raises(ValueError, match="between 0 and 1"):
-        classification_metrics([0], [1.5])
+        classification_metrics([0], [1.5], threshold=0.5)
     with pytest.raises(ValueError, match="chronological"):
-        walk_forward_validate(rows(2)[::-1], [0, 1], gap=1)
+        walk_forward_validate(
+            rows(2)[::-1],
+            [0, 1],
+            gap=1,
+            classification_threshold=0.5,
+        )
 
 
 def test_duplicate_timestamps_are_not_split_across_training_and_test():
     features = rows(3)
     duplicated = features[:1] + [features[1], features[1]]
     with pytest.raises(ValueError, match="distinct timestamps"):
-        walk_forward_validate(duplicated, [0, 1, 0], n_splits=1, gap=1)
+        walk_forward_validate(
+            duplicated,
+            [0, 1, 0],
+            n_splits=1,
+            gap=1,
+            classification_threshold=0.5,
+        )

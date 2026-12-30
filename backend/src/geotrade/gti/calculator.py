@@ -1,14 +1,14 @@
-"""Deterministic, configurable GTI candidate formula.
+"""Deterministic, configurable GTI formula.
 
-The default weights and windows are initial assumptions, not externally
-approved project requirements. GTI describes reported geopolitical tension;
-it is not a measure of truth and does not predict war.
+GTI describes reported geopolitical tension; it is not a measure of truth and
+does not predict war.
 """
 
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from typing import Literal
 
 from geotrade.domain import (
     GLOBAL_REGION,
@@ -23,19 +23,20 @@ from geotrade.domain import (
 
 @dataclass(frozen=True)
 class GTIConfig:
-    """Initial configurable candidate parameters, subject to team approval."""
+    """Validated formula settings; callers must supply project-approved values."""
 
-    intensity_weight: float = 0.35
-    severity_weight: float = 0.30
-    article_stress_weight: float = 0.20
-    escalation_weight: float = 0.15
-    current_window_days: int = 7
-    baseline_window_days: int = 28
-    intensity_saturation: float = 20.0
-    escalation_pseudocount: float = 0.5
-    age_decay_half_life_days: float = 14.0
-    escalation_log_scale: float = 16.0
-    formula_version: str = "gti-v1-candidate"
+    intensity_weight: float
+    severity_weight: float
+    article_stress_weight: float
+    escalation_weight: float
+    current_window_days: int
+    baseline_window_days: int
+    intensity_saturation: float
+    escalation_pseudocount: float
+    age_decay_half_life_days: float
+    escalation_log_scale: float
+    formula_version: str
+    missing_data_policy: Literal["strict"]
 
     def __post_init__(self) -> None:
         weights = (
@@ -73,6 +74,8 @@ class GTIConfig:
                 raise ValueError(f"{name} must be finite and positive")
         if not isinstance(self.formula_version, str) or not self.formula_version.strip():
             raise ValueError("formula_version must be a nonblank string")
+        if self.missing_data_policy != "strict":
+            raise ValueError("missing_data_policy must be 'strict'")
 
 
 @dataclass(frozen=True)
@@ -99,8 +102,8 @@ class GTIContribution:
 class GTICalculator:
     """Calculate regional or global GTI from existing domain records."""
 
-    def __init__(self, config: GTIConfig | None = None) -> None:
-        self.config = config if config is not None else GTIConfig()
+    def __init__(self, config: GTIConfig) -> None:
+        self.config = config
 
     def calculate(
         self,

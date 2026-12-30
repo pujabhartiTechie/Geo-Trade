@@ -40,6 +40,26 @@ class PredictionUnavailable:
     detail: str
 
 
+@dataclass(frozen=True)
+class RiskRegimeThresholds:
+    """Configured probability boundaries for the LOW/MEDIUM/HIGH risk labels."""
+
+    low: float
+    high: float
+
+    def __post_init__(self) -> None:
+        if (
+            isinstance(self.low, bool)
+            or isinstance(self.high, bool)
+            or not isinstance(self.low, (int, float))
+            or not isinstance(self.high, (int, float))
+            or not math.isfinite(self.low)
+            or not math.isfinite(self.high)
+            or not 0.0 <= self.low < self.high <= 1.0
+        ):
+            raise ValueError("risk thresholds must satisfy 0 <= low < high <= 1")
+
+
 class PredictionValidationError(ValueError):
     def __init__(self, reason: PredictionUnavailableReason, message: str) -> None:
         super().__init__(message)
@@ -141,20 +161,12 @@ class MarketRiskPredictor:
         self,
         registry: PredictionModelRegistry,
         *,
+        regime_thresholds: RiskRegimeThresholds,
         validator: PredictionValidator | None = None,
-        low_risk_threshold: float = 0.33,
-        high_risk_threshold: float = 0.66,
     ) -> None:
-        if (
-            not math.isfinite(low_risk_threshold)
-            or not math.isfinite(high_risk_threshold)
-            or not 0.0 <= low_risk_threshold < high_risk_threshold <= 1.0
-        ):
-            raise ValueError("risk thresholds must satisfy 0 <= low < high <= 1")
         self.registry = registry
         self.validator = validator if validator is not None else PredictionValidator()
-        self.low_risk_threshold = low_risk_threshold
-        self.high_risk_threshold = high_risk_threshold
+        self.regime_thresholds = regime_thresholds
 
     def predict(
         self,
@@ -258,9 +270,9 @@ class MarketRiskPredictor:
                 str(error),
             )
 
-        if risk_probability < self.low_risk_threshold:
+        if risk_probability < self.regime_thresholds.low:
             regime = RiskRegime.LOW
-        elif risk_probability < self.high_risk_threshold:
+        elif risk_probability < self.regime_thresholds.high:
             regime = RiskRegime.MEDIUM
         else:
             regime = RiskRegime.HIGH

@@ -9,7 +9,7 @@ from geotrade.domain import (
     MarketObservation,
     Sentiment,
 )
-from geotrade.gti import GTICalculator
+from geotrade.gti import GTICalculator, GTIConfig
 from geotrade.market import FeatureBuilder
 from geotrade.narratives import IncrementalClusterer, NarrativeClusterer
 from geotrade.nlp import NLPOrchestrator
@@ -23,6 +23,7 @@ from geotrade.risk import (
     MarketRiskPredictor,
     PredictionModelMetadata,
     PredictionModelRegistry,
+    RiskRegimeThresholds,
 )
 from geotrade.signals import SignalMappingConfig
 
@@ -84,18 +85,41 @@ def test_dev3_analytics_integrate_without_database_or_network_access():
         classifier_provider=_Classifier(),
         stress_provider=_Stress(),
         entity_provider=_Entities(),
+        minimum_tokens=3,
+        minimum_confidence=0.0,
     ).analyze(article, article_id=101)
     assert analysis.result is not None
     assert analysis.events
 
-    clustering = NarrativeClusterer(clusterer=IncrementalClusterer(run_id="pipeline-run"))
+    clustering = NarrativeClusterer(
+        clusterer=IncrementalClusterer(
+            run_id="pipeline-run",
+            similarity_threshold=0.5,
+            outlier_policy="cluster",
+        )
+    )
     assignment = clustering.fit_assign(
         [(101, f"{article.title} {article.summary}")],
         published_at={101: timestamp},
     )[0]
     assert assignment.assignment is not None
 
-    gti = GTICalculator().calculate(
+    gti = GTICalculator(
+        GTIConfig(
+            intensity_weight=0.35,
+            severity_weight=0.30,
+            article_stress_weight=0.20,
+            escalation_weight=0.15,
+            current_window_days=7,
+            baseline_window_days=28,
+            intensity_saturation=20.0,
+            escalation_pseudocount=0.5,
+            age_decay_half_life_days=14.0,
+            escalation_log_scale=16.0,
+            formula_version="pipeline-test-gti-v1",
+            missing_data_policy="strict",
+        )
+    ).calculate(
         day=timestamp.date(),
         scope=GTIScope.REGION,
         region="TEST_REGION",
@@ -138,7 +162,10 @@ def test_dev3_analytics_integrate_without_database_or_network_access():
     )
     registry = PredictionModelRegistry()
     registry.register(_PredictionModel(metadata))
-    prediction = MarketRiskPredictor(registry).predict(
+    prediction = MarketRiskPredictor(
+        registry,
+        regime_thresholds=RiskRegimeThresholds(low=0.3, high=0.7),
+    ).predict(
         instrument="GOLD",
         region="TEST_REGION",
         prediction_time=inference_feature.timestamp,

@@ -1,7 +1,7 @@
 """Local narrative embeddings, clustering, and growth measurements."""
 
 from geotrade.narratives.clustering import (
-    ClusterAssignment,
+    ClusterDecision,
     ClusterSnapshot,
     IncrementalClusterer,
     MembershipResult,
@@ -36,7 +36,7 @@ from geotrade.narratives.storage import (
 __all__ = [
     "ArticleMembership",
     "ArtifactNotFoundError",
-    "ClusterAssignment",
+    "ClusterDecision",
     "ClusterArticleOutcome",
     "ClusterArticleStatus",
     "ClusterGrowth",

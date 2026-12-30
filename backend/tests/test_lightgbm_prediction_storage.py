@@ -14,8 +14,16 @@ from geotrade.risk import (
     PredictionModelRegistry,
     PredictionUnavailable,
     PredictionUnavailableReason,
+    RiskRegimeThresholds,
     fit_lightgbm_model,
 )
+
+
+def _predictor(registry):
+    return MarketRiskPredictor(
+        registry,
+        regime_thresholds=RiskRegimeThresholds(low=0.3, high=0.7),
+    )
 
 
 def trained_model():
@@ -56,7 +64,7 @@ def test_lightgbm_training_is_explicit_and_round_trips_after_registry_restart(tm
     assert type(model.risk_booster).__name__ == "Booster"
     first_registry = PredictionModelRegistry()
     first_registry.register(model)
-    before = MarketRiskPredictor(first_registry).predict(
+    before = _predictor(first_registry).predict(
         instrument="GOLD",
         region="GLOBAL",
         prediction_time=prediction_time,
@@ -68,7 +76,7 @@ def test_lightgbm_training_is_explicit_and_round_trips_after_registry_restart(tm
     store = LightGBMPredictionStore(tmp_path / "models")
     store.save(model)
     restarted_registry = PredictionModelRegistry(LightGBMPredictionStore(tmp_path / "models"))
-    after = MarketRiskPredictor(restarted_registry).predict(
+    after = _predictor(restarted_registry).predict(
         instrument="GOLD",
         region="GLOBAL",
         prediction_time=prediction_time,
@@ -97,7 +105,7 @@ def test_corrupt_lightgbm_artifact_is_rejected_without_fallback(tmp_path):
     path = store.save(model)
     path.write_text("{invalid", encoding="utf-8")
     registry = PredictionModelRegistry(store)
-    predictor = MarketRiskPredictor(registry)
+    predictor = _predictor(registry)
     result = predictor.predict(
         instrument="GOLD",
         region="GLOBAL",
@@ -140,7 +148,7 @@ def test_future_market_observation_is_not_used_for_prediction():
         feature_version=feature.feature_version,
         schema_version=feature.schema_version,
     )
-    result = MarketRiskPredictor(registry).predict(
+    result = _predictor(registry).predict(
         instrument="GOLD",
         region="GLOBAL",
         prediction_time=prediction_time,
@@ -173,4 +181,5 @@ def test_training_data_must_be_ordered_and_available_before_training_time():
             horizon="1D",
             trained_at=start + timedelta(days=10),
             num_boost_round=1,
+            num_threads=1,
         )

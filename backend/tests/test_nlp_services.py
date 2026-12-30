@@ -21,6 +21,23 @@ def _article(text: str = "Sanctions increase tensions in Europe") -> Article:
     )
 
 
+def _fallback_orchestrator(
+    *,
+    classifier_provider=None,
+    stress_provider=None,
+    entity_provider=None,
+    minimum_confidence: float = 0.0,
+) -> NLPOrchestrator:
+    return NLPOrchestrator(
+        classifier_provider=classifier_provider,
+        stress_provider=stress_provider,
+        entity_provider=entity_provider,
+        minimum_tokens=3,
+        minimum_confidence=minimum_confidence,
+        require_injected_providers=False,
+    )
+
+
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
@@ -30,7 +47,7 @@ def _article(text: str = "Sanctions increase tensions in Europe") -> Article:
     ],
 )
 def test_sentiment_supports_positive_negative_and_neutral(text, expected):
-    result = NLPOrchestrator().analyze(_article(text), article_id=8)
+    result = _fallback_orchestrator().analyze(_article(text), article_id=8)
     assert result.result is not None
     assert result.result.sentiment is expected
 
@@ -47,7 +64,7 @@ class _LowConfidenceClassifier:
 
 
 def test_low_confidence_classification_returns_no_events():
-    result = NLPOrchestrator(
+    result = _fallback_orchestrator(
         classifier_provider=_LowConfidenceClassifier(),
         minimum_confidence=0.5,
     ).analyze(_article(), article_id=9)
@@ -58,7 +75,7 @@ def test_low_confidence_classification_returns_no_events():
 
 
 def test_unresolved_geography_reason_is_preserved_on_emitted_event():
-    result = NLPOrchestrator().analyze(
+    result = _fallback_orchestrator().analyze(
         _article("Sanctions target financial institutions"),
         article_id=10,
     )
@@ -99,6 +116,8 @@ class _InjectedEntities:
 
 def test_nlp_providers_are_independently_injectable_and_versions_are_reported():
     result = NLPOrchestrator(
+        minimum_tokens=3,
+        minimum_confidence=0.0,
         classifier_provider=_InjectedClassifier(),
         stress_provider=_InjectedStress(),
         entity_provider=_InjectedEntities(),
@@ -115,7 +134,10 @@ def test_nlp_providers_are_independently_injectable_and_versions_are_reported():
 
 
 def test_missing_required_provider_returns_explicit_unavailable_status():
-    outcome = NLPOrchestrator(require_injected_providers=True).analyze(
+    outcome = NLPOrchestrator(
+        minimum_tokens=3,
+        minimum_confidence=0.0,
+    ).analyze(
         _article(),
         article_id=12,
     )
@@ -129,7 +151,7 @@ class _FailingStress:
 
 
 def test_failed_provider_is_reported_without_rule_fallback():
-    outcome = NLPOrchestrator(stress_provider=_FailingStress()).analyze(
+    outcome = _fallback_orchestrator(stress_provider=_FailingStress()).analyze(
         _article(),
         article_id=13,
     )

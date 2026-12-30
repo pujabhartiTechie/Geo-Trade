@@ -16,7 +16,7 @@ from geotrade.narratives.matching import PriorNarrativeMatcher
 
 
 @dataclass(frozen=True)
-class ClusterAssignment:
+class ClusterDecision:
     article_id: int
     cluster_id: str | None
     similarity: float
@@ -67,9 +67,9 @@ class IncrementalClusterer:
     def __init__(
         self,
         *,
-        similarity_threshold: float = 0.35,
+        similarity_threshold: float,
         run_id: str | None = None,
-        outlier_policy: Literal["cluster", "unassigned"] = "cluster",
+        outlier_policy: Literal["cluster", "unassigned"],
         prior_matcher: PriorNarrativeMatcher | None = None,
     ) -> None:
         if not 0.0 <= similarity_threshold <= 1.0:
@@ -114,7 +114,7 @@ class IncrementalClusterer:
             content_hash=content_hash,
         )
 
-    def _create_cluster(self, embedding: TfidfEmbedding, timestamp: datetime) -> ClusterAssignment:
+    def _create_cluster(self, embedding: TfidfEmbedding, timestamp: datetime) -> ClusterDecision:
         cluster_id = f"narrative-{self.run_id}-{self._next_id:06d}"
         self._next_id += 1
         state = _ClusterState(
@@ -136,7 +136,7 @@ class IncrementalClusterer:
         self._article_timestamps[embedding.article_id] = timestamp
         self._hash_to_cluster[embedding.content_hash] = cluster_id
         self._hash_to_article[embedding.content_hash] = embedding.article_id
-        return ClusterAssignment(
+        return ClusterDecision(
             article_id=embedding.article_id,
             cluster_id=cluster_id,
             similarity=0.0,
@@ -146,7 +146,7 @@ class IncrementalClusterer:
             run_id=self.run_id,
         )
 
-    def assign(self, embedding: TfidfEmbedding, *, published_at: datetime) -> ClusterAssignment:
+    def assign(self, embedding: TfidfEmbedding, *, published_at: datetime) -> ClusterDecision:
         timestamp = self._timestamp(published_at)
         if embedding.article_id in self._article_to_cluster:
             if self._article_hashes[embedding.article_id] != embedding.content_hash:
@@ -157,7 +157,7 @@ class IncrementalClusterer:
                 or cluster.dimension != embedding.dimension
             ):
                 raise ValueError("duplicate article embedding uses a different model version")
-            return ClusterAssignment(
+            return ClusterDecision(
                 article_id=embedding.article_id,
                 cluster_id=self._article_to_cluster[embedding.article_id],
                 similarity=1.0,
@@ -180,7 +180,7 @@ class IncrementalClusterer:
                 embedding.content_hash
             ]
             self._article_timestamps[embedding.article_id] = timestamp
-            return ClusterAssignment(
+            return ClusterDecision(
                 article_id=embedding.article_id,
                 cluster_id=cluster_id,
                 similarity=1.0,
@@ -216,7 +216,7 @@ class IncrementalClusterer:
         )
         if match is None:
             if self.outlier_policy == "unassigned":
-                return ClusterAssignment(
+                return ClusterDecision(
                     article_id=embedding.article_id,
                     cluster_id=None,
                     similarity=0.0,
@@ -247,7 +247,7 @@ class IncrementalClusterer:
         self._article_timestamps[embedding.article_id] = timestamp
         self._hash_to_cluster[embedding.content_hash] = cluster_id
         self._hash_to_article[embedding.content_hash] = embedding.article_id
-        return ClusterAssignment(
+        return ClusterDecision(
             article_id=embedding.article_id,
             cluster_id=cluster_id,
             similarity=similarity,

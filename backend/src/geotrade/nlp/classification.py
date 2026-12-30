@@ -116,13 +116,18 @@ class EventClassifier:
 
     def __init__(
         self,
-        provider: EventClassificationProvider | None = None,
+        provider: EventClassificationProvider,
         *,
-        minimum_confidence: float = 0.0,
+        minimum_confidence: float,
     ) -> None:
-        if not 0.0 <= minimum_confidence <= 1.0:
+        if (
+            isinstance(minimum_confidence, bool)
+            or not isinstance(minimum_confidence, (int, float))
+            or not math.isfinite(minimum_confidence)
+            or not 0.0 <= minimum_confidence <= 1.0
+        ):
             raise ValueError("minimum_confidence must be between 0 and 1")
-        self.provider = provider if provider is not None else RuleBasedEventClassifier()
+        self.provider = provider
         self.minimum_confidence = minimum_confidence
 
     def classify(self, text: str) -> ClassificationDecision:

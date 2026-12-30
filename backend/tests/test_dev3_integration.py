@@ -13,7 +13,7 @@ from geotrade.db.tables import (
     PredictionRow,
 )
 from geotrade.domain import Article, Bias, GTIScope, MarketObservation
-from geotrade.gti import GTICalculator
+from geotrade.gti import GTICalculator, GTIConfig
 from geotrade.market import build_market_features
 from geotrade.nlp import RuleBasedAnalyzer
 from geotrade.risk.predictor import fit_risk_model, predict_risk
@@ -50,7 +50,10 @@ def test_dev3_pipeline_integrates_with_existing_domain_and_tables():
         session.add(article_row)
         session.flush()
 
-        outcome = RuleBasedAnalyzer().analyze(article, article_id=article_row.article_id)
+        outcome = RuleBasedAnalyzer(
+            minimum_tokens=3,
+            minimum_confidence=0.0,
+        ).analyze(article, article_id=article_row.article_id)
         assert outcome.result is not None
         session.add(
             NLPResultRow(
@@ -79,7 +82,22 @@ def test_dev3_pipeline_integrates_with_existing_domain_and_tables():
         assert session.scalars(select(NLPResultRow)).one().article_id == persisted_article_id
         assert len(session.scalars(select(EventRow)).all()) >= 1
 
-        gti = GTICalculator().calculate(
+        gti = GTICalculator(
+            GTIConfig(
+                intensity_weight=0.35,
+                severity_weight=0.30,
+                article_stress_weight=0.20,
+                escalation_weight=0.15,
+                current_window_days=7,
+                baseline_window_days=28,
+                intensity_saturation=20.0,
+                escalation_pseudocount=0.5,
+                age_decay_half_life_days=14.0,
+                escalation_log_scale=16.0,
+                formula_version="integration-test-gti-v1",
+                missing_data_policy="strict",
+            )
+        ).calculate(
             day=published_at.date(),
             scope=GTIScope.REGION,
             region="EUROPE",
@@ -129,6 +147,7 @@ def test_dev3_pipeline_integrates_with_existing_domain_and_tables():
             labels,
             n_splits=3,
             gap=2,
+            classification_threshold=0.5,
             minimum_train_size=15,
         )
         assert report.evaluated_folds > 0
@@ -140,12 +159,15 @@ def test_dev3_pipeline_integrates_with_existing_domain_and_tables():
             model_version="integration-model-v1",
             feature_version=training_rows[-1].feature_version,
             trained_at=training_rows[-1].timestamp + timedelta(hours=1),
+            minimum_samples=20,
         )
         prediction = predict_risk(
             model,
             features[-1],
             region="GLOBAL",
             horizon="1D",
+            low_threshold=0.3,
+            high_threshold=0.7,
         )
         session.add(
             PredictionRow(

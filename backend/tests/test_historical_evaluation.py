@@ -39,6 +39,7 @@ def test_historical_evaluation_reports_metrics_baseline_classes_and_periods():
         _observations(240),
         horizon=3,
         gap=3,
+        classification_threshold=0.5,
         n_splits=3,
         minimum_train_size=40,
         threshold_lookback=40,
@@ -68,6 +69,10 @@ def test_evaluation_requires_a_purge_gap_at_least_the_prediction_horizon():
             _observations(100),
             horizon=5,
             gap=4,
+            classification_threshold=0.5,
+            threshold_lookback=30,
+            quantile=0.8,
+            minimum_history=10,
         )
 
 
@@ -76,9 +81,11 @@ def test_insufficient_history_returns_no_claimed_metrics():
         _observations(35),
         horizon=3,
         gap=3,
+        classification_threshold=0.5,
         n_splits=3,
         minimum_train_size=20,
         threshold_lookback=30,
+        quantile=0.8,
         minimum_history=20,
     )
     assert report.validation.evaluated_folds == 0
@@ -103,4 +110,8 @@ def test_multiple_instruments_must_be_selected_explicitly():
             observations + other_instrument,
             horizon=2,
             gap=2,
+            classification_threshold=0.5,
+            threshold_lookback=30,
+            quantile=0.8,
+            minimum_history=10,
         )

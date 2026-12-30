@@ -38,6 +38,7 @@ def test_training_and_inference_produce_prediction_contract():
         model_version="logistic-v1",
         feature_version="features-v1",
         trained_at=rows[-1].timestamp,
+        minimum_samples=20,
     )
     prediction = predict_risk(
         model,
@@ -49,6 +50,8 @@ def test_training_and_inference_produce_prediction_contract():
         ),
         region="GLOBAL",
         horizon="5D",
+        low_threshold=0.3,
+        high_threshold=0.7,
     )
     assert 0.0 <= prediction.volatility_risk <= 1.0
     assert prediction.risk_regime in {RiskRegime.LOW, RiskRegime.MEDIUM, RiskRegime.HIGH}
@@ -67,6 +70,7 @@ def test_model_rejects_insufficient_or_single_class_training_data():
             model_version="m1",
             feature_version="features-v1",
             trained_at=datetime(2026, 3, 1, tzinfo=UTC),
+            minimum_samples=20,
         )
     with pytest.raises(ValueError, match="both classes"):
         fit_risk_model(
@@ -76,6 +80,7 @@ def test_model_rejects_insufficient_or_single_class_training_data():
             model_version="m1",
             feature_version="features-v1",
             trained_at=datetime(2026, 3, 1, tzinfo=UTC),
+            minimum_samples=20,
         )
 
 
@@ -88,6 +93,7 @@ def test_inference_rejects_feature_version_mismatch():
         model_version="m1",
         feature_version="features-v1",
         trained_at=datetime(2026, 3, 1, tzinfo=UTC),
+        minimum_samples=20,
     )
     incompatible = MarketFeatureRow(
         instrument="GOLD",
@@ -96,7 +102,14 @@ def test_inference_rejects_feature_version_mismatch():
         feature_version="features-v2",
     )
     with pytest.raises(ValueError, match="feature version"):
-        predict_risk(model, incompatible, region="GLOBAL", horizon="1D")
+        predict_risk(
+            model,
+            incompatible,
+            region="GLOBAL",
+            horizon="1D",
+            low_threshold=0.3,
+            high_threshold=0.7,
+        )
 
 
 def test_inference_rejects_features_from_the_training_period():
@@ -108,9 +121,17 @@ def test_inference_rejects_features_from_the_training_period():
         model_version="m1",
         feature_version="features-v1",
         trained_at=datetime(2026, 3, 1, tzinfo=UTC),
+        minimum_samples=20,
     )
     with pytest.raises(ValueError, match="after the training period"):
-        predict_risk(model, rows[-1], region="GLOBAL", horizon="1D")
+        predict_risk(
+            model,
+            rows[-1],
+            region="GLOBAL",
+            horizon="1D",
+            low_threshold=0.3,
+            high_threshold=0.7,
+        )
 
 
 def test_inference_rejects_features_before_model_was_available():
@@ -122,6 +143,7 @@ def test_inference_rejects_features_before_model_was_available():
         model_version="m1",
         feature_version="features-v1",
         trained_at=datetime(2026, 3, 1, tzinfo=UTC),
+        minimum_samples=20,
     )
     forecast = MarketFeatureRow(
         instrument="GOLD",
@@ -130,7 +152,14 @@ def test_inference_rejects_features_before_model_was_available():
         feature_version="features-v1",
     )
     with pytest.raises(ValueError, match="after the model was trained"):
-        predict_risk(model, forecast, region="GLOBAL", horizon="1D")
+        predict_risk(
+            model,
+            forecast,
+            region="GLOBAL",
+            horizon="1D",
+            low_threshold=0.3,
+            high_threshold=0.7,
+        )
 
 
 def test_training_timestamp_cannot_precede_training_data():
@@ -143,6 +172,7 @@ def test_training_timestamp_cannot_precede_training_data():
             model_version="m1",
             feature_version="features-v1",
             trained_at=rows[-2].timestamp,
+            minimum_samples=20,
         )
 
 
@@ -173,6 +203,6 @@ def test_forward_labels_use_configured_horizon_and_past_only_threshold():
         quantile=0.9,
         minimum_history=10,
     )
-    direction = make_bias_labels(observations, horizon=2)
+    direction = make_bias_labels(observations, horizon=2, neutral_band=0.0)
     assert volatility[("GOLD", observations[55].timestamp)] == 1
     assert direction[("GOLD", observations[55].timestamp)] is Bias.BEARISH

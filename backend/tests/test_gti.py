@@ -16,6 +16,25 @@ AS_OF = datetime(2026, 1, 15, 12, tzinfo=UTC)
 DAY = date(2026, 1, 15)
 
 
+def gti_config(**overrides) -> GTIConfig:
+    values = {
+        "intensity_weight": 0.35,
+        "severity_weight": 0.30,
+        "article_stress_weight": 0.20,
+        "escalation_weight": 0.15,
+        "current_window_days": 7,
+        "baseline_window_days": 28,
+        "intensity_saturation": 20.0,
+        "escalation_pseudocount": 0.5,
+        "age_decay_half_life_days": 14.0,
+        "escalation_log_scale": 16.0,
+        "formula_version": "test-gti-v1",
+        "missing_data_policy": "strict",
+    }
+    values.update(overrides)
+    return GTIConfig(**values)
+
+
 def article(article_id: int, event_day: date, *, source_weight: float = 0.8) -> Article:
     return Article(
         title="Geopolitical event reported",
@@ -65,7 +84,7 @@ def calculate(
     region: str = "EUROPE",
     coverage: bool = True,
 ):
-    return GTICalculator().calculate(
+    return GTICalculator(gti_config()).calculate(
         day=DAY,
         scope=scope,
         region=region,
@@ -135,9 +154,9 @@ def test_regional_calculation_includes_weighted_components():
     assert result.components["severity"] == pytest.approx(0.7)
     assert result.components["article_stress"] == pytest.approx(0.8)
     assert result.components["intensity_contribution"] == pytest.approx(
-        GTIConfig().intensity_weight * result.components["intensity"]
+        gti_config().intensity_weight * result.components["intensity"]
     )
-    assert result.formula_version == "gti-v1-candidate"
+    assert result.formula_version == "test-gti-v1"
 
 
 def test_missing_article_nlp_or_unresolved_region_is_no_data():
@@ -210,10 +229,10 @@ def test_component_aggregation_matches_configured_weighted_formula():
         {1: nlp_result(1, 0.6)},
     )
     expected = 100 * (
-        GTIConfig().intensity_weight * result.components["intensity"]
-        + GTIConfig().severity_weight * result.components["severity"]
-        + GTIConfig().article_stress_weight * result.components["article_stress"]
-        + GTIConfig().escalation_weight * result.components["escalation"]
+        gti_config().intensity_weight * result.components["intensity"]
+        + gti_config().severity_weight * result.components["severity"]
+        + gti_config().article_stress_weight * result.components["article_stress"]
+        + gti_config().escalation_weight * result.components["escalation"]
     )
     assert result.score == pytest.approx(round(expected, 6))
     assert result.components["current_source_weighted_event_count"] == pytest.approx(0.75)
@@ -221,7 +240,7 @@ def test_component_aggregation_matches_configured_weighted_formula():
 
 
 def test_age_decay_is_monotonic_and_contribution_is_typed():
-    config = GTIConfig(
+    config = gti_config(
         intensity_weight=1.0,
         severity_weight=0.0,
         article_stress_weight=0.0,
@@ -329,15 +348,16 @@ def test_no_eligible_events_are_zero_only_with_complete_coverage():
         {"age_decay_half_life_days": 0},
         {"escalation_log_scale": -1},
         {"formula_version": " "},
+        {"missing_data_policy": "assume_zero"},
     ],
 )
 def test_invalid_formula_configuration_is_rejected(changes):
     with pytest.raises(ValueError):
-        GTIConfig(**changes)
+        gti_config(**changes)
 
 
 def test_formula_version_and_score_bounds_are_preserved():
-    config = GTIConfig(
+    config = gti_config(
         intensity_weight=0,
         severity_weight=1,
         article_stress_weight=0,

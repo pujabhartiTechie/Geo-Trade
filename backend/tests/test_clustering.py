@@ -13,7 +13,10 @@ def test_incremental_assignment_and_duplicate_handling():
             (3, "tropical storm approaches coastal communities"),
         ]
     )
-    clusterer = IncrementalClusterer(similarity_threshold=0.2)
+    clusterer = IncrementalClusterer(
+        similarity_threshold=0.2,
+        outlier_policy="cluster",
+    )
     timestamp = datetime(2026, 1, 1, tzinfo=UTC)
     first = clusterer.assign(embeddings[0], published_at=timestamp)
     second = clusterer.assign(embeddings[1], published_at=timestamp + timedelta(days=1))
@@ -31,7 +34,7 @@ def test_incremental_assignment_and_duplicate_handling():
 def test_duplicate_content_with_new_article_id_does_not_increase_cluster_count():
     embedder = TfidfEmbedder()
     first, duplicate = embedder.fit_transform([(1, "same report text"), (2, "same report text")])
-    clusterer = IncrementalClusterer()
+    clusterer = IncrementalClusterer(similarity_threshold=0.5, outlier_policy="cluster")
     timestamp = datetime(2026, 1, 1, tzinfo=UTC)
     clusterer.assign(first, published_at=timestamp)
     outcome = clusterer.assign(duplicate, published_at=timestamp + timedelta(days=1))
@@ -42,7 +45,7 @@ def test_duplicate_content_with_new_article_id_does_not_increase_cluster_count()
 def test_reused_article_id_with_different_content_is_rejected():
     embedder = TfidfEmbedder()
     first, other = embedder.fit_transform([(1, "same report text"), (2, "different conflict")])
-    clusterer = IncrementalClusterer()
+    clusterer = IncrementalClusterer(similarity_threshold=0.5, outlier_policy="cluster")
     timestamp = datetime(2026, 1, 1, tzinfo=UTC)
     clusterer.assign(first, published_at=timestamp)
     reused_id = type(other)(
@@ -63,7 +66,7 @@ def test_reused_article_id_with_different_content_is_rejected():
 def test_duplicate_content_with_different_embedding_version_is_rejected():
     first = TfidfEmbedder(model_version="v1").fit_transform([(1, "same report text")])[0]
     duplicate = TfidfEmbedder(model_version="v2").fit_transform([(2, "same report text")])[0]
-    clusterer = IncrementalClusterer()
+    clusterer = IncrementalClusterer(similarity_threshold=0.5, outlier_policy="cluster")
     timestamp = datetime(2026, 1, 1, tzinfo=UTC)
     clusterer.assign(first, published_at=timestamp)
     try:
@@ -77,7 +80,10 @@ def test_duplicate_content_with_different_embedding_version_is_rejected():
 def test_cluster_rejects_naive_timestamps():
     embedding = TfidfEmbedder().fit_transform([(1, "some article content")])[0]
     try:
-        IncrementalClusterer().assign(embedding, published_at=datetime(2026, 1, 1))
+        IncrementalClusterer(
+            similarity_threshold=0.5,
+            outlier_policy="cluster",
+        ).assign(embedding, published_at=datetime(2026, 1, 1))
     except ValueError as error:
         assert "timezone-aware" in str(error)
     else:

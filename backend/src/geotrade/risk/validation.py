@@ -101,9 +101,9 @@ def classification_metrics(
     labels: Sequence[int],
     probabilities: Sequence[float],
     *,
-    threshold: float = 0.5,
+    threshold: float,
 ) -> ClassificationMetrics:
-    """Compute probability and 0.5-default threshold metrics for binary labels."""
+    """Compute probability and configured-threshold metrics for binary labels."""
     if not labels or len(labels) != len(probabilities):
         raise ValueError("labels and probabilities must have equal nonzero lengths")
     if any(label not in (0, 1) for label in labels):
@@ -178,6 +178,7 @@ def walk_forward_validate(
     *,
     n_splits: int = 5,
     gap: int,
+    classification_threshold: float,
     minimum_train_size: int | None = None,
     estimator: BaseEstimator | None = None,
 ) -> ValidationReport:
@@ -246,6 +247,7 @@ def walk_forward_validate(
         baseline_metrics = classification_metrics(
             fold_labels,
             [baseline_probability] * len(fold_labels),
+            threshold=classification_threshold,
         )
         if len(set(train_labels)) < 2:
             evaluations.append(
@@ -276,7 +278,11 @@ def walk_forward_validate(
         evaluations.append(
             FoldEvaluation(
                 split=split,
-                metrics=classification_metrics(fold_labels, positive_probabilities),
+                metrics=classification_metrics(
+                    fold_labels,
+                    positive_probabilities,
+                    threshold=classification_threshold,
+                ),
                 baseline_metrics=baseline_metrics,
             )
         )

@@ -38,7 +38,13 @@ def test_embedding_failures_are_reported_per_article_without_aborting_batch():
     assert all(not item.succeeded for item in result)
     assert all("model unavailable" in (item.error or "") for item in result)
 
-    pipeline = NarrativeClusterer(embedding_service=service)
+    pipeline = NarrativeClusterer(
+        embedding_service=service,
+        clusterer=IncrementalClusterer(
+            similarity_threshold=0.5,
+            outlier_policy="cluster",
+        ),
+    )
     outcomes = pipeline.fit_assign(
         [(1, "first article"), (2, "second article")],
         published_at={
@@ -85,7 +91,11 @@ def test_unassigned_noise_and_duplicate_aliases_are_explicit():
 def test_cluster_ids_are_isolated_by_run_namespace():
     embedding = TfidfEmbedder().fit_transform([(1, "one single article")])[0]
     timestamp = datetime(2026, 1, 1, tzinfo=UTC)
-    first = IncrementalClusterer(run_id="run-a").assign(
+    first = IncrementalClusterer(
+        run_id="run-a",
+        similarity_threshold=0.5,
+        outlier_policy="cluster",
+    ).assign(
         embedding,
         published_at=timestamp,
     )
@@ -96,7 +106,11 @@ def test_cluster_ids_are_isolated_by_run_namespace():
         model_version=embedding.model_version,
         content_hash="different-content-hash",
     )
-    second = IncrementalClusterer(run_id="run-b").assign(
+    second = IncrementalClusterer(
+        run_id="run-b",
+        similarity_threshold=0.5,
+        outlier_policy="cluster",
+    ).assign(
         second_embedding,
         published_at=timestamp,
     )
@@ -133,4 +147,7 @@ def test_growth_service_delegates_unique_membership_measurement():
 
 def test_cluster_service_rejects_unknown_outlier_policy():
     with pytest.raises(ValueError, match="outlier_policy"):
-        IncrementalClusterer(outlier_policy="drop")
+        IncrementalClusterer(
+            similarity_threshold=0.5,
+            outlier_policy="drop",
+        )

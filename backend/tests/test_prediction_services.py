@@ -10,6 +10,7 @@ from geotrade.risk.prediction_service import (
     MarketRiskPredictor,
     PredictionUnavailable,
     PredictionUnavailableReason,
+    RiskRegimeThresholds,
 )
 from geotrade.risk.registry import PredictionModelRegistry
 
@@ -70,7 +71,10 @@ class FakePredictionModel:
 def predictor_for(model):
     registry = PredictionModelRegistry()
     registry.register(model)
-    return MarketRiskPredictor(registry)
+    return MarketRiskPredictor(
+        registry,
+        regime_thresholds=RiskRegimeThresholds(low=0.3, high=0.7),
+    )
 
 
 def predict(predictor, *, feature_row=None, horizon="5D", prediction_time=AS_OF):
@@ -107,7 +111,10 @@ def test_confidence_is_reported_only_when_metadata_declares_calibration():
 
 
 def test_missing_model_and_missing_observations_are_typed_unavailable_results():
-    missing_model = MarketRiskPredictor(PredictionModelRegistry())
+    missing_model = MarketRiskPredictor(
+        PredictionModelRegistry(),
+        regime_thresholds=RiskRegimeThresholds(low=0.3, high=0.7),
+    )
     absent = predict(missing_model)
     no_observation = missing_model.predict(
         instrument="GOLD",
@@ -120,6 +127,13 @@ def test_missing_model_and_missing_observations_are_typed_unavailable_results():
     assert isinstance(absent, PredictionUnavailable)
     assert absent.reason is PredictionUnavailableReason.MISSING_MODEL
     assert no_observation.reason is PredictionUnavailableReason.INSUFFICIENT_OBSERVATIONS
+
+
+def test_risk_regime_thresholds_must_be_explicit_and_ordered():
+    with pytest.raises(ValueError, match="risk thresholds"):
+        RiskRegimeThresholds(low=0.7, high=0.3)
+    with pytest.raises(ValueError, match="risk thresholds"):
+        RiskRegimeThresholds(low=float("nan"), high=0.7)
 
 
 def test_missing_or_reordered_features_are_unavailable_not_fabricated():

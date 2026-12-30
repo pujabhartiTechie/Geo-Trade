@@ -73,6 +73,7 @@ def test_metadata_performance_requires_an_evaluated_report():
         [index % 2 for index in range(60)],
         n_splits=2,
         gap=1,
+        classification_threshold=0.5,
         minimum_train_size=20,
     )
     metadata = ModelMetadata.from_validation(

@@ -1,5 +1,6 @@
 """Composable natural-language analysis with deterministic rule-based defaults."""
 
+import math
 import re
 from dataclasses import dataclass
 from enum import StrEnum
@@ -9,6 +10,7 @@ from geotrade.nlp.classification import (
     EventCategory,
     EventClassificationProvider,
     EventClassifier,
+    RuleBasedEventClassifier,
     base_severity,
     severity_map,
 )
@@ -49,13 +51,18 @@ class NLPOrchestrator:
         classifier_provider: EventClassificationProvider | None = None,
         stress_provider: StressAnalysisProvider | None = None,
         entity_provider: EntityRegionProvider | None = None,
-        minimum_tokens: int = 3,
-        minimum_confidence: float = 0.0,
-        require_injected_providers: bool = False,
+        minimum_tokens: int,
+        minimum_confidence: float,
+        require_injected_providers: bool = True,
     ) -> None:
-        if minimum_tokens < 1:
+        if type(minimum_tokens) is not int or minimum_tokens < 1:
             raise ValueError("minimum_tokens must be positive")
-        if not 0.0 <= minimum_confidence <= 1.0:
+        if (
+            isinstance(minimum_confidence, bool)
+            or not isinstance(minimum_confidence, (int, float))
+            or not math.isfinite(minimum_confidence)
+            or not 0.0 <= minimum_confidence <= 1.0
+        ):
             raise ValueError("minimum_confidence must be between 0 and 1")
         self.minimum_tokens = minimum_tokens
         self.minimum_confidence = minimum_confidence
@@ -66,7 +73,7 @@ class NLPOrchestrator:
             entity_provider is not None,
         )
         self.classifier = EventClassifier(
-            classifier_provider,
+            classifier_provider if classifier_provider is not None else RuleBasedEventClassifier(),
             minimum_confidence=minimum_confidence,
         )
         self.stress_analyzer = StressAnalyzer(stress_provider)
@@ -160,15 +167,28 @@ class NLPOrchestrator:
 
 
 class RuleBasedAnalyzer(NLPOrchestrator):
-    """Backward-compatible default analyzer backed by transparent rule providers."""
+    """Explicit local baseline backed by transparent, uncalibrated rule providers."""
 
-    def __init__(self, *, minimum_tokens: int = 3) -> None:
-        super().__init__(minimum_tokens=minimum_tokens)
+    def __init__(self, *, minimum_tokens: int, minimum_confidence: float) -> None:
+        super().__init__(
+            minimum_tokens=minimum_tokens,
+            minimum_confidence=minimum_confidence,
+            require_injected_providers=False,
+        )
 
 
-def analyze_article(article: Article, *, article_id: int) -> AnalysisOutcome:
+def analyze_article(
+    article: Article,
+    *,
+    article_id: int,
+    minimum_tokens: int,
+    minimum_confidence: float,
+) -> AnalysisOutcome:
     """Convenience entry point for the deterministic rule-based baseline."""
-    return RuleBasedAnalyzer().analyze(article, article_id=article_id)
+    return RuleBasedAnalyzer(
+        minimum_tokens=minimum_tokens,
+        minimum_confidence=minimum_confidence,
+    ).analyze(article, article_id=article_id)
 
 
 __all__ = [
