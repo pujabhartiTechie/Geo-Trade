@@ -13,6 +13,8 @@ Copy `.env.example` to `.env.local`:
 - `NEXT_PUBLIC_GEOTRADE_API_BASE_URL`: versioned FastAPI origin.
 - `NEXT_PUBLIC_GEOTRADE_DEMO`: set to `true` only for an explicitly labeled demo.
 - `NEXT_PUBLIC_GEOTRADE_API_TIMEOUT_MS`: request timeout in milliseconds.
+- `GEOTRADE_API_PROXY_TARGET`: optional server-side target for the local Next.js
+  `/api/v1` rewrite, avoiding cross-origin browser requests during development.
 
 Do not commit credentials or `.env.local`.
 

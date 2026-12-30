@@ -1,0 +1,60 @@
+"""Explicit local ingestion and analysis command for the dashboard database."""
+
+from __future__ import annotations
+
+import os
+from typing import Literal, cast
+
+from sqlalchemy.orm import sessionmaker
+
+from geotrade.cache import DisabledDashboardCache
+from geotrade.config import Settings
+from geotrade.db.engine import make_engine
+from geotrade.db.repositories import SqlAlchemyStore
+from geotrade.db.tables import Base
+from geotrade.domain import JobStatus
+from geotrade.ingestion.analysis import ArticleAnalysisStage
+from geotrade.ingestion.settings import NewsIngestionSettings
+from geotrade.ingestion.stages import NewsIngestionStage
+from geotrade.pipeline import PipelineCoordinator
+
+
+def main() -> int:
+    settings = Settings()
+    engine = make_engine(settings.database_url)
+    try:
+        Base.metadata.create_all(engine)
+        store = SqlAlchemyStore(sessionmaker(engine, expire_on_commit=False))
+        provider_value = os.getenv("GEOTRADE_NEWS_PROVIDER", "gdelt")
+        if provider_value not in ("gdelt", "rss"):
+            raise ValueError("GEOTRADE_NEWS_PROVIDER must be 'gdelt' or 'rss'")
+        news_settings = NewsIngestionSettings(
+            provider=cast(Literal["gdelt", "rss"], provider_value),
+            source=os.getenv("GEOTRADE_NEWS_SOURCE", provider_value),
+            source_weight=float(os.getenv("GEOTRADE_NEWS_SOURCE_WEIGHT", "0.5")),
+            rss_url=os.getenv("GEOTRADE_NEWS_RSS_URL"),
+        )
+
+        ingest_job = PipelineCoordinator(store, DisabledDashboardCache()).run(
+            (NewsIngestionStage(store, news_settings),), job_name="geotrade-news-refresh"
+        )
+        analysis_job = PipelineCoordinator(store, DisabledDashboardCache()).run(
+            (ArticleAnalysisStage(store),), job_name="geotrade-article-analysis"
+        )
+        print(
+            "News refresh: "
+            f"{ingest_job.status} ({ingest_job.records_processed} records, "
+            f"{ingest_job.error_count} errors)"
+        )
+        print(
+            "Article analysis: "
+            f"{analysis_job.status} ({analysis_job.records_processed} records, "
+            f"{analysis_job.error_count} errors)"
+        )
+        return int(JobStatus.FAILED in (ingest_job.status, analysis_job.status))
+    finally:
+        engine.dispose()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

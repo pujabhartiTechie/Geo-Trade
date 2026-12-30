@@ -42,6 +42,20 @@ function displayPercent(value: number): string {
   return `${(value * 100).toFixed(1)}%`;
 }
 
+function marketPlotPoints(values: number[]): string {
+  if (values.length < 2) return "";
+  const minimum = Math.min(...values);
+  const maximum = Math.max(...values);
+  const span = maximum - minimum || 1;
+  return values
+    .map((value, index) => {
+      const x = 12 + (index / (values.length - 1)) * 876;
+      const y = 10 + (1 - (value - minimum) / span) * 250;
+      return `${x},${y}`;
+    })
+    .join(" ");
+}
+
 export default function DashboardPage() {
   const [activeNav, setActiveNav] = useState<View>("Earth Pulse");
   const [selectedRegion, setSelectedRegion] = useState("");
@@ -56,6 +70,7 @@ export default function DashboardPage() {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [knownCategories, setKnownCategories] = useState<string[]>([]);
+  const [selectedSignalTab, setSelectedSignalTab] = useState("OVERVIEW");
 
   const summaryPath = "/api/v1/dashboard/summary";
   const regionsPath = "/api/v1/dashboard/regions";
@@ -129,6 +144,10 @@ export default function DashboardPage() {
     events.data?.items.filter(
       (event) => !selectedCategory || event.category === selectedCategory
     ) ?? [];
+  const focusedEvent =
+    activeEvents.find((event) => event.event_id === selectedEventId) ??
+    activeEvents[0] ??
+    null;
   const selectedGti = useMemo(
     () =>
       gti.data?.items.find(
@@ -145,6 +164,18 @@ export default function DashboardPage() {
     gti.data?.items.filter((item) => item.region === gtiChartRegion) ?? [];
   const assets =
     regionDetails.dataPath === detailsPath ? regionDetails.data?.assets ?? [] : [];
+  const marketInstruments = Array.from(
+    new Set([
+      ...assets.map((asset) => asset.instrument),
+      ...(predictions.data?.items.map((item) => item.instrument) ?? [])
+    ])
+  );
+  const activeTimeline = timeline.dataPath === timelinePath ? timeline.data : null;
+  const marketObservations = activeTimeline?.observations ?? [];
+  const latestObservation = marketObservations[marketObservations.length - 1] ?? null;
+  const marketChartPoints = marketPlotPoints(
+    marketObservations.map((observation) => observation.close)
+  );
   const riskRegimes = Array.from(
     new Set(predictions.data?.items.map((item) => item.risk_regime) ?? [])
   );
@@ -170,9 +201,25 @@ export default function DashboardPage() {
           onClick={() => setActiveNav("Earth Pulse")}
           aria-label="GeoTrade home"
         >
-          <span className="brand-mark">GT</span>
-          <span>GEOTRADE</span>
+          <span className="brand-mark" aria-hidden="true">∿</span>
+          <span className="brand-copy">
+            <strong>GEOTRADE</strong>
+            <small>TRADER V2.0</small>
+          </span>
         </button>
+        <div className="header-gti" aria-label="Global tension index">
+          <span className="header-gti-label">GLOBAL TENSION INDEX (GTI)</span>
+          <strong>
+            {globalGti?.status === "OK" && globalGti.score !== null
+              ? globalGti.score.toFixed(1)
+              : "—"}
+          </strong>
+          <span className="gti-state">
+            {globalGti?.status === "OK" && globalGti.score !== null
+              ? "STORED SCORE"
+              : "NO GTI DATA"}
+          </span>
+        </div>
         <nav aria-label="Primary navigation" role="tablist">
           {navItems.map((item) => (
             <button
@@ -186,6 +233,12 @@ export default function DashboardPage() {
             </button>
           ))}
         </nav>
+        <div className="header-health" aria-label="System status">
+          <span className={`system-state state-${systemState.toLowerCase()}`}>
+            <i aria-hidden="true" />{systemState}
+          </span>
+          <span>{system.data?.storage_available ? "STORAGE READY" : "STORAGE UNAVAILABLE"}</span>
+        </div>
         <button
           className="planned-nav"
           disabled
@@ -235,13 +288,247 @@ export default function DashboardPage() {
             The dashboard does not contact news or market providers.
           </p>
         </section>
+      ) : activeNav === "Geo Map" ? (
+        <section className="geo-workspace" aria-label="Geographic market map">
+          <section className="geo-map-stage">
+            <div className="geo-map-toolbar">
+              <button className="map-filters-button" onClick={() => setFilterOpen(true)}>
+                <span aria-hidden="true">›</span> FILTERS
+              </button>
+              <label className="geo-region-select">
+                <span>REGION</span>
+                <select value={selectedRegion} onChange={(event) => setSelectedRegion(event.target.value)}>
+                  <option value="">All stored regions</option>
+                  {regions.data?.items.map((item) => (
+                    <option key={item.region} value={item.region}>{item.region}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <WorldMap
+              selected={selectedRegion || "All regions"}
+              onSelect={setSelectedCountry}
+              events={events.data?.items ?? []}
+            />
+            <div className="geo-map-legend">
+              <strong>EVENT SEVERITY</strong>
+              <span><i className="severity-high" /> HIGH RULE SEVERITY</span>
+              <span><i className="severity-elevated" /> ELEVATED RULE SEVERITY</span>
+              <small>Uncalibrated event classification</small>
+            </div>
+          </section>
+
+          <section className="geo-market-panel" aria-label="Stored market data">
+            <header className="geo-market-header">
+              <div>
+                <span className="eyebrow">MARKET IMPACT MAP</span>
+                <h2>SELECT ASSET TO ANALYSE</h2>
+              </div>
+              <span className="market-source-state">
+                {marketInstruments.length > 0 ? "STORED ASSETS" : "NO ASSET MAPPINGS"}
+              </span>
+            </header>
+            <div className="geo-asset-strip">
+              {marketInstruments.length > 0 ? marketInstruments.map((instrument) => (
+                <button
+                  className={selectedInstrument === instrument ? "asset-chip asset-chip-active" : "asset-chip"}
+                  key={instrument}
+                  onClick={() => {
+                    setSelectedInstrument(instrument);
+                    setMarketOverlayOpen(true);
+                  }}
+                >
+                  <span>{instrument}</span>
+                  <strong>{selectedInstrument === instrument ? "SELECTED" : "VIEW"}</strong>
+                </button>
+              )) : (
+                <p>No stored asset mappings or model predictions are available for this region.</p>
+              )}
+            </div>
+            <div className="geo-chart-heading">
+              <div>
+                <strong>{selectedInstrument || "MARKET TIMELINE"}</strong>
+                <span>{selectedInstrument ? "Stored observations" : "Select a stored asset to view observations"}</span>
+              </div>
+              <div className="geo-date-controls">
+                <label>FROM<input type="datetime-local" value={from} onChange={(event) => setFrom(event.target.value)} /></label>
+                <label>TO<input type="datetime-local" value={to} onChange={(event) => setTo(event.target.value)} /></label>
+              </div>
+            </div>
+            <div className="geo-chart" role="img" aria-label={marketChartPoints ? `Stored market timeline for ${selectedInstrument}` : "Stored market timeline unavailable"}>
+              <svg viewBox="0 0 900 270" preserveAspectRatio="none" aria-hidden="true">
+                {[0, 1, 2, 3, 4].map((line) => (
+                  <line key={`h-${line}`} x1="0" y1={line * 67.5} x2="900" y2={line * 67.5} />
+                ))}
+                {[0, 1, 2, 3, 4, 5, 6].map((line) => (
+                  <line key={`v-${line}`} x1={line * 150} y1="0" x2={line * 150} y2="270" />
+                ))}
+                {marketChartPoints && <polyline points={marketChartPoints} />}
+              </svg>
+              {!marketChartPoints && (
+                <p>
+                  {timelinePath && timeline.loading
+                    ? "Loading stored market observations…"
+                    : timelinePath && timeline.error
+                      ? timeline.error.message
+                      : "No stored market timeline data for the selected asset and range."}
+                </p>
+              )}
+              <ApiResourceStatus resource={timeline} path={timelinePath} />
+            </div>
+            <div className="geo-ohlc">
+              {(["OPEN", "HIGH", "LOW", "CLOSE"] as const).map((label) => (
+                <div key={label}>
+                  <span>{label}</span>
+                  <strong>
+                    {latestObservation
+                      ? displayNumber(latestObservation[label.toLowerCase() as "open" | "high" | "low" | "close"])
+                      : "—"}
+                  </strong>
+                </div>
+              ))}
+            </div>
+            <div className="geo-exposure">
+              <span className="eyebrow">SECTOR EXPOSURE</span>
+              <p>The current API has no stored sector exposure data.</p>
+            </div>
+          </section>
+        </section>
+      ) : activeNav === "AI Signals" ? (
+        <section className="ai-workspace" aria-label="AI event signals">
+          <aside className="ai-filter-rail">
+            <div className="ai-filter-group">
+              <span className="eyebrow">EVENT CATEGORY</span>
+              <button className={!selectedCategory ? "ai-filter-active" : ""} onClick={() => setSelectedCategory("")}>All categories</button>
+              {knownCategories.map((category) => (
+                <button
+                  className={selectedCategory === category ? "ai-filter-active" : ""}
+                  key={category}
+                  onClick={() => setSelectedCategory(category)}
+                >
+                  {category.replaceAll("_", " ")}
+                </button>
+              ))}
+            </div>
+            <div className="ai-filter-group">
+              <span className="eyebrow">REGION</span>
+              <button className={!selectedRegion ? "ai-filter-active" : ""} onClick={() => setSelectedRegion("")}>All regions</button>
+              {regions.data?.items.map((item) => (
+                <button
+                  className={selectedRegion === item.region ? "ai-filter-active" : ""}
+                  key={item.region}
+                  onClick={() => setSelectedRegion(item.region)}
+                >
+                  {item.region.replaceAll("_", " ")} <small>{item.event_count}</small>
+                </button>
+              ))}
+            </div>
+          </aside>
+
+          <section className="ai-event-list" aria-label="Stored signal list">
+            <header>
+              <div>
+                <span className="eyebrow">STORED EVENT ANALYSIS</span>
+                <h2>Signal feed</h2>
+              </div>
+              <span>{activeEvents.length} EVENTS</span>
+            </header>
+            <ApiResourceStatus resource={events} path={eventsPath} />
+            {activeEvents.length > 0 ? activeEvents.map((event) => (
+              <button
+                className={focusedEvent?.event_id === event.event_id ? "ai-event-card ai-event-card-active" : "ai-event-card"}
+                key={event.event_id}
+                onClick={() => setSelectedEventId(event.event_id)}
+                aria-pressed={focusedEvent?.event_id === event.event_id}
+              >
+                <span className="ai-event-category">{event.category.replaceAll("_", " ")}</span>
+                <strong>{event.title}</strong>
+                <span className="ai-event-meta">
+                  {event.region ?? "Region unresolved"}
+                  {event.severity !== null ? ` · severity ${Math.round(event.severity * 100)}` : ""}
+                </span>
+                {event.severity !== null && <i><b style={{ width: `${event.severity * 100}%` }} /></i>}
+              </button>
+            )) : (
+              <EmptyState message="No stored event analysis matches these filters." />
+            )}
+          </section>
+
+          <section className="ai-detail-panel" aria-label="Selected signal detail">
+            <header className="ai-detail-header">
+              <div>
+                <span className="eyebrow">RISK / MARKET IMPACT</span>
+                <h1>{focusedEvent?.title ?? "AI Signals"}</h1>
+                {focusedEvent && <p>{focusedEvent.category.replaceAll("_", " ")} · {focusedEvent.region ?? "Region unresolved"}</p>}
+              </div>
+              <span className="uncalibrated-badge">RULE BASED · UNCALIBRATED</span>
+            </header>
+            <div className="prediction-status-note">
+              {predictions.data?.items.length
+                ? `${predictions.data.items.length} stored model predictions are available.`
+                : "No stored prediction data. Showing event analysis only."}
+            </div>
+            <nav className="ai-detail-tabs" aria-label="Signal detail sections">
+              {["OVERVIEW", "CLASSIFICATION", "RELIABILITY"].map((tab) => (
+                <button
+                  className={selectedSignalTab === tab ? "ai-detail-tab-active" : ""}
+                  key={tab}
+                  onClick={() => setSelectedSignalTab(tab)}
+                >
+                  {tab}
+                </button>
+              ))}
+            </nav>
+            {focusedEvent ? (
+              selectedSignalTab === "OVERVIEW" ? (
+                <div className="ai-detail-content">
+                  <div className="ai-severity-summary">
+                    <div>
+                      <span>RULE SEVERITY</span>
+                      <strong>{focusedEvent.severity === null ? "Unavailable" : `${Math.round(focusedEvent.severity * 100)}%`}</strong>
+                    </div>
+                    {focusedEvent.severity !== null && <i><b style={{ width: `${focusedEvent.severity * 100}%` }} /></i>}
+                  </div>
+                  <article className="ai-trigger-card">
+                    <span>STORED EVENT</span>
+                    <strong>{focusedEvent.title}</strong>
+                    <p>{focusedEvent.summary ?? "The dashboard API did not provide an event summary."}</p>
+                  </article>
+                  <div className="ai-fact-grid">
+                    <div><span>EVENT TYPE</span><strong>{focusedEvent.category.replaceAll("_", " ")}</strong></div>
+                    <div><span>REGION</span><strong>{focusedEvent.region ?? "Unresolved"}</strong></div>
+                    <div><span>COUNTRY CODE</span><strong>{focusedEvent.country_code ?? "Unavailable"}</strong></div>
+                    <div><span>OCCURRED AT</span><strong>{focusedEvent.occurred_at ?? "Unavailable"}</strong></div>
+                  </div>
+                </div>
+              ) : selectedSignalTab === "CLASSIFICATION" ? (
+                <div className="ai-detail-content"><EmptyState message="Transparent keyword rules classified this stored event. The classification is uncalibrated and is not a trade signal." /></div>
+              ) : (
+                <div className="ai-detail-content"><EmptyState message="No calibrated model confidence, reliability score, or market forecast is stored for this event." /></div>
+              )
+            ) : (
+              <div className="ai-detail-content"><EmptyState message="Select a stored event to inspect its analysis." /></div>
+            )}
+          </section>
+        </section>
       ) : (
         <div className="dashboard-grid" data-view={activeNav}>
-          {activeNav !== "AI Signals" && (
             <section className="map-and-region">
+              <div className="map-toolbar">
+                <button className="map-filters-button" onClick={() => setFilterOpen(true)}>
+                  <span aria-hidden="true">›</span> FILTERS
+                </button>
+                <div className="map-live-tag">
+                  <span className="pulse-dot" />
+                  {events.data?.freshness.no_data
+                    ? "NO STORED EVENTS"
+                    : `${events.data?.pagination.total ?? "…"} STORED EVENTS`}
+                </div>
+              </div>
               <WorldMap
                 selected={selectedRegion || "All regions"}
                 onSelect={setSelectedCountry}
+                events={events.data?.items ?? []}
               />
               <section className="region-picker panel-card">
                 <label htmlFor="region-select">Select stored-data region</label>
@@ -288,9 +575,7 @@ export default function DashboardPage() {
                 )}
               </section>
             </section>
-          )}
 
-          {activeNav !== "Geo Map" && (
             <aside
               className={
                 signalsOpen
@@ -324,11 +609,7 @@ export default function DashboardPage() {
                       <div>{riskRegimes.join(" · ")}</div>
                     </div>
                   )}
-                  {predictions.data &&
-                  (predictions.data.freshness.no_data ||
-                    predictions.data.items.length === 0) ? (
-                    <EmptyState message="No stored prediction data." />
-                  ) : predictions.data ? (
+                  {predictions.data && predictions.data.items.length > 0 ? (
                     <div className="signal-list">
                       {predictions.data?.items.map((item) => (
                         <article
@@ -348,13 +629,39 @@ export default function DashboardPage() {
                         </article>
                       ))}
                     </div>
+                  ) : activeEvents.length > 0 ? (
+                    <div className="signal-list event-signal-list">
+                      <div className="signal-list-label">
+                        STORED EVENT CUES <span>{activeEvents.length}</span>
+                      </div>
+                      {activeEvents.slice(0, 8).map((event) => (
+                        <article className="signal-card event-signal-card" key={event.event_id}>
+                          <div className="event-signal-topline">
+                            <strong>{event.category.replaceAll("_", " ")}</strong>
+                            <span>
+                              {event.severity === null
+                                ? "RULE CUE"
+                                : `SEVERITY ${Math.round(event.severity * 100)}`}
+                            </span>
+                          </div>
+                          <h3>{event.title}</h3>
+                          <p>{event.region ?? "Region unresolved"}</p>
+                          {event.severity !== null && (
+                            <div className="severity-track" aria-label={`Rule severity ${Math.round(event.severity * 100)} percent`}>
+                              <span style={{ width: `${event.severity * 100}%` }} />
+                            </div>
+                          )}
+                          <small>Transparent rule based classification · uncalibrated</small>
+                        </article>
+                      ))}
+                    </div>
+                  ) : predictions.data ? (
+                    <EmptyState message="No stored prediction data." />
                   ) : null}
                 </>
               )}
             </aside>
-          )}
 
-          {activeNav !== "AI Signals" && activeNav !== "Geo Map" && (
             <section className="summary-panel">
               <div className="panel-heading">
                 <div>
@@ -405,9 +712,7 @@ export default function DashboardPage() {
                 <EmptyState message="The API reports no summary data." />
               )}
             </section>
-          )}
 
-          {activeNav !== "AI Signals" && (
             <section className="events-panel">
               <div className="panel-heading">
                 <div>
@@ -486,9 +791,7 @@ export default function DashboardPage() {
                 </section>
               )}
             </section>
-          )}
 
-          {activeNav !== "Geo Map" && (
             <section className="timeline-panel">
               <div className="panel-heading">
                 <div>
@@ -539,9 +842,7 @@ export default function DashboardPage() {
                 </p>
               )}
             </section>
-          )}
 
-          {activeNav !== "Geo Map" && activeNav !== "AI Signals" && (
             <section className="clusters-panel">
               <div className="panel-heading">
                 <span className="eyebrow">NARRATIVE CLUSTERS</span>
@@ -549,12 +850,54 @@ export default function DashboardPage() {
               </div>
               <EmptyState message="The published API contract has no narrative-cluster endpoint." />
             </section>
-          )}
         </div>
       )}
 
+      {(activeNav === "Earth Pulse" || activeNav === "Geo Map") && (
+        <section className="dashboard-dock" aria-label="GTI trend and recent events">
+          <div className="dock-gti">
+            <div className="dock-heading">
+              <span>GTI TREND</span>
+              <strong>
+                {globalGti?.status === "OK" && globalGti.score !== null
+                  ? globalGti.score.toFixed(1)
+                  : "NO SCORE"}
+              </strong>
+            </div>
+            {gtiChartItems.length > 0 && gtiChartRegion ? (
+              <GTITrend items={gtiChartItems} region={gtiChartRegion} />
+            ) : (
+              <p>GTI history unavailable</p>
+            )}
+          </div>
+          <div className="dock-events">
+            {activeEvents.slice(0, 2).map((event, index) => (
+              <article className={`dock-event dock-event-${index + 1}`} key={event.event_id}>
+                <span>{event.category.replaceAll("_", " ")}</span>
+                <strong>{event.title}</strong>
+                <small>
+                  {event.region ?? "Region unresolved"}
+                  {event.occurred_at
+                    ? ` · ${new Date(event.occurred_at).toLocaleTimeString([], {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                        timeZone: "UTC"
+                      })} UTC`
+                    : " · time unavailable"}
+                </small>
+              </article>
+            ))}
+            {activeEvents.length === 0 && <p>No recent stored events.</p>}
+          </div>
+          <div className="dock-feed-state">
+            <span>{systemState}</span>
+            <small>{events.data?.pagination.total ?? 0} EVENTS STORED</small>
+          </div>
+        </section>
+      )}
+
       {activeNav !== "Website / About" && activeNav !== "AI Signals" && (
-        <section className="market-overlay panel-card">
+        <section className={`market-overlay panel-card${activeNav === "Earth Pulse" || activeNav === "Geo Map" ? " market-overlay-hidden" : ""}`}>
           <label>
             <input
               type="checkbox"
@@ -644,6 +987,17 @@ export default function DashboardPage() {
             ×
           </button>
           <h2>Filters</h2>
+          <label htmlFor="region-select-drawer">Stored-data region</label>
+          <select
+            id="region-select-drawer"
+            value={selectedRegion}
+            onChange={(event) => setSelectedRegion(event.target.value)}
+          >
+            <option value="">All regions</option>
+            {regions.data?.items.map((item) => (
+              <option key={item.region} value={item.region}>{item.region}</option>
+            ))}
+          </select>
           <label htmlFor="category-select">Event category</label>
           <select
             id="category-select"

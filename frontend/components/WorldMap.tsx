@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import { Component, useEffect, useMemo, useState, type ReactNode } from "react";
 import { geoMercator, geoPath } from "d3-geo";
+import type { DashboardEvent } from "@/lib/api-types";
 import { countryFeatures } from "@/lib/countries";
 
 const GlobeMap = dynamic(() => import("./GlobeMap"), {
@@ -40,10 +41,12 @@ function selectedRegionLabel(region: string, country: string | null) {
 
 export function WorldMap({
   selected,
-  onSelect
+  onSelect,
+  events = []
 }: {
   selected: string;
   onSelect: (region: string) => void;
+  events?: DashboardEvent[];
 }) {
   const [webGlAvailable, setWebGlAvailable] = useState(false);
   const [selectedCountry, setSelectedCountry] = useState<string | null>(null);
@@ -80,6 +83,7 @@ export function WorldMap({
         <GlobeErrorBoundary onFailure={() => setWebGlAvailable(false)}>
           <GlobeMap
             selectedCountry={selectedCountry}
+            events={events}
             onCountrySelect={(country) => {
               setSelectedCountry(country);
               onSelect(country);
@@ -134,8 +138,8 @@ export function WorldMap({
                     onSelect(name);
                   }
                 }}
-                fill={selectedCountry === name ? "#86bcae" : "#1d4a45"}
-                stroke="#86bcae"
+                fill={selectedCountry === name ? "#2c9c85" : "#1b6c53"}
+                stroke="#11899a"
                 strokeWidth=".35"
                 className="country-shape"
               />

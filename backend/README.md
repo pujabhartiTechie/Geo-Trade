@@ -105,6 +105,22 @@ empty arrays; singular missing GTI values are `null`; a persisted GTI
 `event.category` reflects stored `event_type`; event arcs are null unless
 endpoint data is stored.
 
+### Populate the local dashboard
+
+The dashboard API does not run providers during reads. To fetch recent GDELT
+headlines and store transparent rule-based event analysis, run this explicit
+refresh from the `backend/` directory:
+
+```powershell
+python -m geotrade.run_pipeline
+```
+
+The command uses `GEOTRADE_DATABASE_URL`, `GEOTRADE_NEWS_PROVIDER`,
+`GEOTRADE_NEWS_SOURCE`, `GEOTRADE_NEWS_SOURCE_WEIGHT`, and
+`GEOTRADE_NEWS_RSS_URL` when set. The default source is public GDELT DOC.
+Rule-based classification is uncalibrated; it does not create GTI scores or
+market predictions. Refresh the dashboard after the command completes.
+
 ## Database and checks
 
 `python -m geotrade.db.init` creates missing tables; it is not a migration

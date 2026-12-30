@@ -86,6 +86,8 @@ class DashboardReadRepository(Protocol):
 
 
 class IngestionReadRepository(Protocol):
+    def list_articles_for_analysis(self) -> tuple[tuple[int, NormalizedArticle], ...]: ...
+
     def find_by_url(self, url: str) -> NormalizedArticle | None: ...
 
     def find_by_source_provider_id(

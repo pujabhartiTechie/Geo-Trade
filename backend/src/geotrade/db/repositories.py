@@ -181,6 +181,17 @@ class SqlAlchemyStore(TransactionalStore):
     def unit_of_work(self) -> SqlAlchemyUnitOfWork:
         return SqlAlchemyUnitOfWork(self._session_factory)
 
+    def list_articles_for_analysis(self) -> tuple[tuple[int, NormalizedArticle], ...]:
+        with self._session_factory() as session:
+            rows = session.execute(
+                select(ArticleRow.article_id, ArticleRow).where(
+                    ~select(NLPResultRow.article_id)
+                    .where(NLPResultRow.article_id == ArticleRow.article_id)
+                    .exists()
+                )
+            ).all()
+            return tuple((article_id, _article(row)) for article_id, row in rows)
+
     def find_by_url(self, url: str) -> NormalizedArticle | None:
         with self._session_factory() as session:
             row = session.scalar(select(ArticleRow).where(ArticleRow.url == url))
