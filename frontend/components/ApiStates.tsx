@@ -30,12 +30,15 @@ export function ApiResourceStatus<T>({
       .filter(Boolean)
       .join(" — ");
     return resource.data ? (
-      <p className="resource-error" role="alert">
-        {path && resource.dataPath !== path
-          ? "The new request failed; showing the previous query's results. "
-          : "Refresh failed; retained the last successful response. "}
-        {detail}
-      </p>
+      <div>
+        <p className="resource-error" role="alert">
+          {path && resource.dataPath !== path
+            ? "The new request failed; showing the previous query's results. "
+            : "Refresh failed; retained the last successful response. "}
+          {detail}
+        </p>
+        <button className="retry-button" onClick={resource.retry}>Retry</button>
+      </div>
     ) : (
       <div>
         <FailureState message={detail} />

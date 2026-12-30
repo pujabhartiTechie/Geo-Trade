@@ -137,7 +137,8 @@ export default function DashboardPage() {
   const riskRegimes = Array.from(
     new Set(predictions.data?.items.map((item) => item.risk_regime) ?? [])
   );
-  const systemState = system.data?.state ?? "UNAVAILABLE";
+  const systemState =
+    system.data?.state ?? (system.error ? "UNAVAILABLE" : "CHECKING");
   const globalGti = summary.data?.global_gti;
   const hasDemoConfig = apiConfig.demo;
 
@@ -183,6 +184,14 @@ export default function DashboardPage() {
           <>
             <span>Storage: {system.data.storage_available ? "available" : "unavailable"}</span>
             <span>Checked: {system.data.checked_at}</span>
+            {system.data.last_successful_run && (
+              <span>
+                Last run: {system.data.last_successful_run.job_name} ·{" "}
+                {system.data.last_successful_run.status} ·{" "}
+                {system.data.last_successful_run.records_processed} records ·{" "}
+                {system.data.last_successful_run.error_count} errors
+              </span>
+            )}
           </>
         ) : (
           <span>{system.error?.message ?? "Checking system status"}</span>
@@ -439,6 +448,14 @@ export default function DashboardPage() {
                         {event.region ?? "Region unavailable"}
                         {event.occurred_at ? ` · ${event.occurred_at}` : ""}
                       </span>
+                      {event.severity !== null && (
+                        <span>Stored severity: {event.severity}</span>
+                      )}
+                      {event.arc && (
+                        <span>
+                          Stored arc endpoints: {event.arc.source} → {event.arc.target}
+                        </span>
+                      )}
                     </button>
                   ))}
                 </div>
@@ -563,42 +580,46 @@ export default function DashboardPage() {
               {from && to && !validTimelineRange && (
                 <p role="alert">The start time must not be later than the end time.</p>
               )}
-              {timeline.data?.freshness && (
-                <FreshnessLine freshness={timeline.data.freshness} />
-              )}
-              <ApiResourceStatus resource={timeline} path={timelinePath} />
-              {timeline.data?.freshness.no_data && (
-                <EmptyState message="The API reports no market timeline data." />
-              )}
-              {timeline.data?.observations.map((observation) => (
-                <div className="market-observation" key={`${observation.instrument}-${observation.timestamp}`}>
-                  <strong>{observation.instrument}</strong>
-                  <span>{observation.timestamp}</span>
-                  <span>Close: {observation.close}</span>
-                  {observation.period_return !== null && (
-                    <span>Period return: {observation.period_return}</span>
+              {marketOverlayOpen && (
+                <>
+                  {timeline.data?.freshness && (
+                    <FreshnessLine freshness={timeline.data.freshness} />
                   )}
-                  {observation.volatility !== null && (
-                    <span>Volatility: {observation.volatility}</span>
+                  <ApiResourceStatus resource={timeline} path={timelinePath} />
+                  {timeline.data?.freshness.no_data && (
+                    <EmptyState message="The API reports no market timeline data." />
                   )}
-                </div>
-              ))}
-              {timeline.data?.predictions.map((prediction) => (
-                <div className="market-observation" key={`${prediction.instrument}-${prediction.timestamp}-${prediction.horizon}`}>
-                  <strong>{prediction.instrument} risk signal</strong>
-                  <span>{prediction.timestamp} · {prediction.horizon}</span>
-                  <span>Volatility risk: {displayPercent(prediction.volatility_risk)}</span>
-                  <span>Bias: {prediction.bias}</span>
-                  <span>Risk regime: {prediction.risk_regime}</span>
-                  <span>Confidence: {displayPercent(prediction.confidence)}</span>
-                </div>
-              ))}
-              {timeline.data &&
-                !timeline.data.freshness.no_data &&
-                timeline.data.observations.length === 0 &&
-                timeline.data.predictions.length === 0 && (
-                  <EmptyState message="No observations or predictions in this range." />
-                )}
+                  {timeline.data?.observations.map((observation) => (
+                    <div className="market-observation" key={`${observation.instrument}-${observation.timestamp}`}>
+                      <strong>{observation.instrument}</strong>
+                      <span>{observation.timestamp}</span>
+                      <span>Close: {observation.close}</span>
+                      {observation.period_return !== null && (
+                        <span>Period return: {observation.period_return}</span>
+                      )}
+                      {observation.volatility !== null && (
+                        <span>Volatility: {observation.volatility}</span>
+                      )}
+                    </div>
+                  ))}
+                  {timeline.data?.predictions.map((prediction) => (
+                    <div className="market-observation" key={`${prediction.instrument}-${prediction.timestamp}-${prediction.horizon}`}>
+                      <strong>{prediction.instrument} risk signal</strong>
+                      <span>{prediction.timestamp} · {prediction.horizon}</span>
+                      <span>Volatility risk: {displayPercent(prediction.volatility_risk)}</span>
+                      <span>Bias: {prediction.bias}</span>
+                      <span>Risk regime: {prediction.risk_regime}</span>
+                      <span>Confidence: {displayPercent(prediction.confidence)}</span>
+                    </div>
+                  ))}
+                  {timeline.data &&
+                    !timeline.data.freshness.no_data &&
+                    timeline.data.observations.length === 0 &&
+                    timeline.data.predictions.length === 0 && (
+                      <EmptyState message="No observations or predictions in this range." />
+                    )}
+                </>
+              )}
             </>
           )}
         </section>

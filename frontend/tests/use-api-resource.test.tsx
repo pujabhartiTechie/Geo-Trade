@@ -8,7 +8,19 @@ describe("useApiResource", () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce({
         ok: true,
-        json: async () => ({ value: "last successful result" })
+        json: async () => ({
+          freshness: {
+            generated_at: "2026-01-01T00:00:00Z",
+            data_as_of: null,
+            stale: false,
+            no_data: true,
+            data_mode: "DEMO"
+          },
+          global_gti: null,
+          active_events_count: 0,
+          regions_count: 0,
+          top_events: []
+        })
       })
       .mockResolvedValueOnce({
         ok: false,
@@ -23,11 +35,13 @@ describe("useApiResource", () => {
       });
     vi.stubGlobal("fetch", fetchMock);
 
-    const { result } = renderHook(() => useApiResource<{ value: string }>("/api/v1/test"));
-    await waitFor(() => expect(result.current.data?.value).toBe("last successful result"));
+    const { result } = renderHook(() =>
+      useApiResource<{ freshness: { data_mode: string } }>("/api/v1/dashboard/summary")
+    );
+    await waitFor(() => expect(result.current.data?.freshness.data_mode).toBe("DEMO"));
 
     act(() => result.current.retry());
     await waitFor(() => expect(result.current.error?.code).toBe("STORAGE_UNAVAILABLE"));
-    expect(result.current.data?.value).toBe("last successful result");
+    expect(result.current.data?.freshness.data_mode).toBe("DEMO");
   });
 });

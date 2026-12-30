@@ -118,6 +118,7 @@ button { color: inherit; }
 .system-state { font-weight: 700; }
 .state-healthy { color: var(--accent); }
 .state-degraded, .state-unavailable { color: var(--warning); }
+.state-checking { color: var(--muted); }
 .summary-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 12px; }
 .summary-metrics > div { border: 1px solid var(--line); padding: 10px; display: grid; gap: 8px; }
 .summary-metrics span, .summary-metrics strong { font-size: 12px; }

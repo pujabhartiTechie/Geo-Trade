@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import DashboardPage from "../app/page";
 
-describe("GeoTrade dashboard contract-blocked states", () => {
+describe("GeoTrade dashboard", () => {
   it("shows unavailable states without fabricated statistics", () => {
     render(<DashboardPage />);
     expect(screen.getAllByText(/UNAVAILABLE/).length).toBeGreaterThan(0);

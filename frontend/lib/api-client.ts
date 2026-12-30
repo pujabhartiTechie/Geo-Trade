@@ -1,3 +1,5 @@
+import type { ApiErrorResponse } from "./api-types";
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -9,6 +11,20 @@ export class ApiError extends Error {
     super(message);
     this.name = "ApiError";
   }
+}
+
+function isApiErrorResponse(value: unknown): value is ApiErrorResponse {
+  if (typeof value !== "object" || value === null || !("error" in value)) return false;
+  const error = value.error;
+  if (typeof error !== "object" || error === null) return false;
+  return (
+    "code" in error &&
+    typeof error.code === "string" &&
+    "message" in error &&
+    typeof error.message === "string" &&
+    "request_id" in error &&
+    (typeof error.request_id === "string" || error.request_id === null)
+  );
 }
 
 export interface ApiResult<T> {
@@ -49,16 +65,10 @@ export async function getApi<T>(path: string, signal?: AbortSignal): Promise<Api
       let requestId: string | null | undefined;
       try {
         const body: unknown = await response.json();
-        if (typeof body === "object" && body !== null && "error" in body) {
-          const apiError = (body as { error?: unknown }).error;
-          if (typeof apiError === "object" && apiError !== null) {
-            const detail = apiError as { code?: unknown; message?: unknown; request_id?: unknown };
-            if (typeof detail.code === "string") code = detail.code;
-            if (typeof detail.message === "string") message = detail.message;
-            if (typeof detail.request_id === "string" || detail.request_id === null) {
-              requestId = detail.request_id;
-            }
-          }
+        if (isApiErrorResponse(body)) {
+          code = body.error.code;
+          message = body.error.message;
+          requestId = body.error.request_id;
         }
       } catch {
         // Non-JSON error bodies still surface as an HTTP error.
@@ -71,6 +81,9 @@ export async function getApi<T>(path: string, signal?: AbortSignal): Promise<Api
     if (error instanceof ApiError) throw error;
     if (error instanceof Error && error.name === "AbortError") {
       throw new ApiError("API request timed out", undefined, "timeout");
+    }
+    if (error instanceof SyntaxError) {
+      throw new ApiError("API returned invalid JSON", undefined, "invalid");
     }
     throw new ApiError("Unable to reach the API", undefined, "network");
   } finally {
