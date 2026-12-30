@@ -14,6 +14,7 @@ import httpx
 
 from geotrade.domain import JobStatus, MarketObservation
 from geotrade.ingestion.ports import (
+    MarketBar,
     MarketDataAdapter,
     MarketDataProviderError,
     MarketRepository,
@@ -83,7 +84,7 @@ class MarketDataService:
                 warnings=("Provider returned no market rows.",),
             )
         # Keep one provider bar per trading date.
-        unique_bars = {}
+        unique_bars: dict[date, MarketBar] = {}
         rejected = 0
         for bar in sorted(bars, key=lambda item: item.trading_date):
             if bar.trading_date >= utc_today:
@@ -117,9 +118,10 @@ class MarketDataService:
                 duplicate += 1
                 continue
             rolling_returns = returns[-20:]
+            valid_returns = [item for item in rolling_returns if item is not None]
             volatility = (
-                statistics.pstdev(rolling_returns)
-                if len(rolling_returns) == 20 and all(item is not None for item in rolling_returns)
+                statistics.pstdev(valid_returns)
+                if len(rolling_returns) == 20 and len(valid_returns) == 20
                 else None
             )
             try:

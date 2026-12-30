@@ -85,6 +85,7 @@ class NewsIngestionService:
 
     def _fetch_page(self, since: datetime, until: datetime, cursor: str | None) -> NewsPage:
         for attempt in range(self.settings.retries + 1):
+            failure: Exception
             try:
                 return self.adapter.fetch_since(
                     since,
@@ -224,6 +225,23 @@ class NewsIngestionService:
                 warnings=exc.warnings,
             )
         return self._result(accepted, duplicate, rejected, cursor=resume_cursor, warnings=warnings)
+
+    def ingest_latest(self) -> IngestionResult:
+        until = self.now()
+        if until.tzinfo is None or until.utcoffset() is None:
+            raise ValueError("the current time must include a time zone")
+        until = until.astimezone(UTC)
+        last_success = self.repository.get_last_success(self.settings.provider)
+        if last_success is None:
+            since = until - timedelta(hours=24)
+        else:
+            if last_success.tzinfo is None or last_success.utcoffset() is None:
+                raise ValueError("the saved success position must include a time zone")
+            since = last_success.astimezone(UTC) - timedelta(hours=1)
+        result = self.ingest_since(since, until)
+        if result.error_summary is None:
+            self.repository.save_last_success(self.settings.provider, until)
+        return result
 
     def backfill(self, start_day: date, end_day: date) -> IngestionResult:
         if end_day < start_day:

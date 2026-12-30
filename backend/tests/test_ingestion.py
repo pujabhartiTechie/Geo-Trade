@@ -44,6 +44,7 @@ class MemoryNewsRepository:
         self.articles: list[Article] = []
         self.quarantined = []
         self.progress = {}
+        self.last_success = {}
 
     def find_by_url(self, url):
         return next((article for article in self.articles if article.url == url), None)
@@ -76,6 +77,12 @@ class MemoryNewsRepository:
 
     def save_progress(self, provider, start_day, end_day, completed_day):
         self.progress[(provider, start_day, end_day)] = completed_day
+
+    def get_last_success(self, provider):
+        return self.last_success.get(provider)
+
+    def save_last_success(self, provider, until):
+        self.last_success[provider] = until
 
 
 class QueueNewsAdapter:
@@ -545,6 +552,51 @@ def test_news_backfill_never_marks_today_or_future_complete():
     assert repo.progress[("gdelt", today - timedelta(days=1), today + timedelta(days=2))] == (
         today - timedelta(days=1)
     )
+
+
+def test_ingest_latest_uses_24_hours_on_first_run_and_one_hour_overlap_later():
+    repo = MemoryNewsRepository()
+    adapter = QueueNewsAdapter([NewsPage(()), NewsPage(())])
+    service = NewsIngestionService(
+        adapter,
+        repo,
+        NewsIngestionSettings(provider="gdelt", source="test"),
+        now=lambda: NOW,
+    )
+
+    first = service.ingest_latest()
+    repeated = service.ingest_latest()
+
+    assert first.status is JobStatus.SUCCEEDED
+    assert repeated.status is JobStatus.SUCCEEDED
+    assert adapter.calls[0][:2] == (NOW - timedelta(hours=24), NOW)
+    assert adapter.calls[1][:2] == (NOW - timedelta(hours=1), NOW)
+    assert repo.last_success["gdelt"] == NOW
+
+
+def test_ingest_latest_does_not_move_position_after_a_failed_run():
+    repo = MemoryNewsRepository()
+    previous_success = NOW - timedelta(days=2)
+    repo.last_success["gdelt"] = previous_success
+    adapter = QueueNewsAdapter(
+        [
+            NewsPage((raw_article(),), "next"),
+            ProviderRequestError("provider interrupted"),
+        ]
+    )
+    service = NewsIngestionService(
+        adapter,
+        repo,
+        NewsIngestionSettings(provider="gdelt", source="test", retries=0),
+        now=lambda: NOW,
+    )
+
+    result = service.ingest_latest()
+
+    assert result.error_summary == "provider interrupted"
+    assert result.status is JobStatus.PARTIAL
+    assert repo.last_success["gdelt"] == previous_success
+    assert adapter.calls[0][:2] == (previous_success - timedelta(hours=1), NOW)
 
 
 class MemoryMarketRepository:

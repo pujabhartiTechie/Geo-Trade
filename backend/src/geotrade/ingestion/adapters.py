@@ -217,7 +217,7 @@ class RssAdapter:
                 link = entry.findtext("link")
                 published = entry.findtext("pubDate")
                 provider_id = entry.findtext("guid")
-            parsed_time = None
+            parsed_time: datetime | str | None = None
             if published:
                 try:
                     parsed_time = parsedate_to_datetime(published)
@@ -294,7 +294,7 @@ class YFinanceAdapter:
             trading_date = (
                 index.date() if isinstance(index, datetime) else index.to_pydatetime().date()
             )
-            values = {}
+            values: dict[str, float | None] = {}
             for name in ("Open", "High", "Low", "Close"):
                 value = row.get(name)
                 if value is not None and value == value:
