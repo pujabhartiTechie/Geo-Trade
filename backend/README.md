@@ -13,84 +13,103 @@ python -m uvicorn geotrade.api.app:app --reload
 The API is available at `http://127.0.0.1:8000`; interactive docs are at
 `/docs`, and the Dev 4 contract source is
 [`contracts/openapi-v1.json`](contracts/openapi-v1.json). The HTTP routes are
-read-only: they read a snapshot from the configured cache port or committed
-repositories and never invoke ingestion or inference.
+read-only: they read cache/repository snapshots and never invoke ingestion or
+inference.
 
 ## Architecture and integration seams
 
 | File | Purpose |
 |---|---|
-| `src/geotrade/domain.py` | Immutable, validated pipeline records, UTC timestamp rules, and write batches |
-| `src/geotrade/api_contracts.py` | Dashboard response types, separate from domain and database records |
+| `src/geotrade/domain.py` | Immutable validated pipeline records, UTC rules, and write batches |
+| `src/geotrade/api_contracts.py` | Dashboard response schemas, separate from domain and database records |
 | `src/geotrade/repositories.py` | Database-independent repository and unit-of-work protocols |
-| `src/geotrade/read_models.py` | Dashboard snapshot projections and query contracts |
 | `src/geotrade/db/tables.py` | SQLAlchemy persistence models |
-| `src/geotrade/db/repositories.py` | SQLite/PostgreSQL-compatible SQLAlchemy repository adapters |
-| `src/geotrade/pipeline.py` | Stage, context, coordinator, scheduler seam, and job status wiring |
-| `src/geotrade/cache.py` | Dashboard snapshot cache protocol and explicit disabled-cache adapter |
-| `src/geotrade/services/dashboard.py` | Read-only composition, filtering, and cache/database fallback |
+| `src/geotrade/db/repositories.py` | SQLite/PostgreSQL-compatible repository adapters |
+| `src/geotrade/pipeline.py` | Pipeline context, stage/coordinator, scheduler seam, and job status wiring |
+| `src/geotrade/cache.py` | Dashboard snapshot cache protocol and disabled-cache adapter |
+| `src/geotrade/services/dashboard.py` | Read-only dashboard composition and cache/database fallback |
 | `src/geotrade/api/app.py` | FastAPI app factory and versioned dashboard routes |
-| `src/geotrade/ingestion/` | Dev2 provider adapters, news/market ingestion services, and ingestion ports |
-| `src/geotrade/preprocessing/` | Dev2 normalization and duplicate detection |
-| `src/geotrade/ingestion/repositories.py` | Buffered adapters that stage Dev2 writes into the pipeline batch |
-| `src/geotrade/ingestion/stages.py` | PipelineStage adapters for Dev2 news and market services |
-| `docs/contracts-v1.md` | Canonical field, null/no-data, and API behavior contract |
+| `src/geotrade/ingestion/` | Dev2 provider adapters, news/market services, and pipeline adapters |
+| `src/geotrade/preprocessing/` | Dev2 article normalization and duplicate detection |
+| `src/geotrade/nlp/` | Dev3 rule-based event, sentiment, entity, and geography analysis |
+| `src/geotrade/narratives/` | Dev3 local TF-IDF embeddings and incremental clustering |
+| `src/geotrade/gti/` | Dev3 configurable GTI calculation |
+| `src/geotrade/market/` | Dev3 historical market features and ordered feature schemas |
+| `src/geotrade/risk/` | Dev3 model training, validation, versioning, inference, and evaluation |
+| `src/geotrade/signals/` | Dev3 context-only event-to-instrument associations |
+| `docs/contracts-v1.md` | Canonical fields, null/no-data behavior, and API contract guidance |
 
 Pipeline stages implement `PipelineStage.name` and `PipelineStage.run(context)`.
-They can add validated `PipelineWriteBatch` values through
-`PipelineContext.stage_batch`. The coordinator commits the accumulated batch
-and terminal job/stage results in one transaction for `SUCCEEDED` and
-`PARTIAL` outcomes, then refreshes the cache only after a fully `SUCCEEDED`
-run. A failed stage or failed commit leaves the prior successful cache
-snapshot untouched. Cache connectivity errors do not fail a committed run;
-dashboard reads fall back to the database on cache miss or cache outage.
+They add validated `PipelineWriteBatch` values through `PipelineContext`.
+Successful and partial runs commit their staged data with terminal job/stage
+results; cache refresh follows only a successful run. Failed runs do not
+replace the last successful snapshot. Dashboard reads fall back to committed
+database data on cache miss or outage.
 
-`PipelineScheduler` is a technology-neutral port. `ManualPipelineScheduler`
-provides an explicit trigger for local runs/tests; no timer or queue is selected.
-Dev2’s news/market services are wired through `NewsIngestionStage` and
-`MarketIngestionStage`; these stages require explicit composition and are not
-automatically scheduled by the API. Their buffered repositories put articles,
-observations, quarantine records, and incremental progress/checkpoints into the
-same transaction as the terminal job/stage results.
-`DisabledDashboardCache` is the default until a cache implementation is
-selected. Dev2's ingestion adapters and Dev3's model implementation should use
-the protocols in `repositories.py`, not import SQLAlchemy row classes. Dev3 can
-use the typed write-batch and repository seams for model outputs. The
-region-asset mapping repository and stored model records are available through
-the same unit of work.
+`PipelineScheduler` is technology-neutral. `ManualPipelineScheduler` is the
+available explicit trigger; no timer or queue is selected. Dev2's ingestion
+stages require explicit composition and are never triggered by dashboard
+routes. Their articles, observations, quarantine records, provider cursors,
+and checkpoints share a transaction with the pipeline result.
+
+## Dev3 analytical services
+
+`NLPOrchestrator` composes injectable classification, stress, and entity/region
+providers. The rule-based implementation is the local baseline; uncalibrated
+classifier confidence is zero. `EmbeddingService` uses local TF-IDF without
+downloading pretrained models. `NarrativeClusterer` supports incremental
+assignments; `NarrativeClusterStore` is a checksummed local JSON snapshot, not
+a multi-process database.
+
+`GTICalculator` returns a validated daily regional or global `GTIRecord` and
+typed contribution details. Its default `GTIConfig` values are candidate
+assumptions only; they are not approved project policy. Formula weights,
+windows, thresholds, and decay parameters must be reviewed before production
+use. No GTI output is generated by the read-only dashboard API.
+
+`FeatureBuilder` constructs historical-only feature rows and an ordered
+`FeatureSchema`. `MarketRiskPredictor` uses only an explicitly registered,
+exact-version model. Training is explicit; no model is downloaded or trained
+automatically. The LightGBM outputs are uncalibrated unless calibration
+metadata is supplied, and no real historical evaluation results are claimed.
+Missing or incompatible model artifacts produce an unavailable result rather
+than a fallback model. The scikit-learn logistic-regression implementation is
+retained as an explicitly named legacy baseline.
+
+`SignalMappingConfig` produces contextual event/instrument associations only.
+They are not recommendations, target prices, expected returns, or position
+sizes. There are no approved project mappings by default; add only
+team-approved entries.
+
+These analytical services do not start from the API and do not write directly
+to SQLAlchemy tables. Their outputs use the shared domain record shapes and
+are intended to be staged through the pipeline/repository boundary.
 
 ## Configuration and data behavior
 
-Copy `.env.example` to `.env` if local overrides are needed. Settings use the
-`GEOTRADE_` prefix. `GEOTRADE_DATABASE_URL` defaults to SQLite at
-`geotrade.db`; SQLAlchemy URLs may also target PostgreSQL. The optional
+Settings use the `GEOTRADE_` prefix; `GEOTRADE_DATABASE_URL` defaults to
+SQLite at `geotrade.db`, and SQLAlchemy URLs may also target PostgreSQL.
 `GEOTRADE_STALE_AFTER_SECONDS` remains unset until a freshness threshold is
-approved. Dev2’s provider modules include prototype defaults and instrument
-symbol mappings; deployments should not treat those defaults as approved
-production selections. No model checkpoint, horizon, score threshold, formula
-version, or weight is selected here.
-Market volatility is disabled by default. A caller must explicitly supply both
-`volatility_rule` and `volatility_window` in `MarketIngestionSettings` before
-the ingestion service writes a volatility value; no production calculation
-rule or window is selected by this repository.
-Interrupted news windows persist their provider cursor in `ProviderCheckpoint`
-or `IngestionProgress` in the same pipeline transaction as the article batch.
-Local databases created before these prototype fields were added must be
-recreated because `create_all` does not migrate existing tables.
+approved. Provider and instrument mappings are prototype defaults, not
+approved production selections.
+
+Market volatility is disabled by default. A caller must explicitly supply
+both `volatility_rule` and `volatility_window` in `MarketIngestionSettings`;
+no production calculation rule or window is selected. Prediction horizons,
+model checkpoints, GTI formula policy, and model thresholds likewise require
+team configuration/approval.
 
 The API returns stored values only. Missing observations or predictions are
 empty arrays; singular missing GTI values are `null`; a persisted GTI
-`NO_DATA` record has a null score and is distinct from an absent record.
-`event.category` currently reflects the stored `event_type`; an event arc is
-null unless endpoint data is stored. The API does not create prices,
-predictions, confidence values, or GTI scores.
+`NO_DATA` record has a null score and differs from an absent record.
+`event.category` reflects stored `event_type`; event arcs are null unless
+endpoint data is stored.
 
 ## Database and checks
 
 `python -m geotrade.db.init` creates missing tables; it is not a migration
-runner. While the prototype schema is changing, recreate a local `geotrade.db`
-after a schema change rather than expecting `create_all` to alter existing
-tables. Do not delete production data.
+runner. Recreate a local prototype database after schema changes rather than
+expecting `create_all` to alter existing tables. Do not delete production data.
 
 ```powershell
 python -m pytest
@@ -99,5 +118,5 @@ python -m ruff format --check src tests
 python -m mypy src/geotrade
 ```
 
-Tests use labeled demo fixtures and SQLite in-memory storage. The production
-database is not populated by these fixtures.
+Tests use deterministic fixture data and SQLite; fixtures do not populate a
+production database.
