@@ -4,14 +4,20 @@ from __future__ import annotations
 
 import math
 import statistics
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from datetime import time as datetime_time
-from zoneinfo import ZoneInfo
+
+import httpx
 
 from geotrade.domain import JobStatus, MarketObservation
-from geotrade.ingestion.ports import MarketDataAdapter, MarketRepository
+from geotrade.ingestion.ports import (
+    MarketDataAdapter,
+    MarketDataProviderError,
+    MarketRepository,
+)
 from geotrade.ingestion.settings import INSTRUMENT_SYMBOLS, MarketIngestionSettings
 
 
@@ -22,6 +28,7 @@ class MarketIngestionResult:
     rejected: int = 0
     status: JobStatus = JobStatus.SUCCEEDED
     error_summary: str | None = None
+    warnings: tuple[str, ...] = ()
 
 
 class MarketDataService:
@@ -32,11 +39,13 @@ class MarketDataService:
         settings: MarketIngestionSettings | None = None,
         *,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        sleep: Callable[[float], None] = time.sleep,
     ):
         self.adapter = adapter
         self.repository = repository
         self.settings = settings or MarketIngestionSettings()
         self.now = now
+        self.sleep = sleep
 
     def _ingest(self, instrument: str, start_day: date, end_day: date) -> MarketIngestionResult:
         symbol = INSTRUMENT_SYMBOLS.get(instrument)
@@ -46,19 +55,38 @@ class MarketDataService:
                 status=JobStatus.FAILED,
                 error_summary=f"unsupported instrument: {instrument}",
             )
-        local_today = self.now().astimezone(ZoneInfo(self.settings.trading_timezone)).date()
+        utc_today = self.now().astimezone(UTC).date()
         fetch_start = start_day - timedelta(days=self.settings.backfill_context_days)
-        bars = self.adapter.fetch_history(
-            symbol,
-            fetch_start,
-            end_day + timedelta(days=1),
-            timeout=self.settings.timeout,
-        )
+        for attempt in range(self.settings.retries + 1):
+            try:
+                bars = self.adapter.fetch_history(
+                    symbol,
+                    fetch_start,
+                    end_day + timedelta(days=1),
+                    timeout=self.settings.timeout,
+                )
+                break
+            except (MarketDataProviderError, TimeoutError, httpx.TimeoutException) as exc:
+                if attempt >= self.settings.retries:
+                    return MarketIngestionResult(
+                        status=JobStatus.FAILED,
+                        error_summary=str(exc),
+                    )
+                delay = min(
+                    self.settings.backoff_seconds * (2**attempt),
+                    self.settings.max_backoff_seconds,
+                )
+                self.sleep(delay)
+        if not bars:
+            return MarketIngestionResult(
+                status=JobStatus.SUCCEEDED,
+                warnings=("Provider returned no market rows.",),
+            )
         # Keep one provider bar per trading date.
         unique_bars = {}
         rejected = 0
         for bar in sorted(bars, key=lambda item: item.trading_date):
-            if bar.trading_date >= local_today:
+            if bar.trading_date >= utc_today:
                 continue
             if not start_day <= bar.trading_date <= end_day:
                 if bar.trading_date < start_day:
@@ -116,9 +144,9 @@ class MarketDataService:
         return MarketIngestionResult(accepted, duplicate, rejected, status)
 
     def refresh_daily(self, instrument: str) -> MarketIngestionResult:
-        local_today = self.now().astimezone(ZoneInfo(self.settings.trading_timezone)).date()
-        start = local_today - timedelta(days=self.settings.refresh_lookback_days)
-        return self._ingest(instrument, start, local_today - timedelta(days=1))
+        utc_today = self.now().astimezone(UTC).date()
+        start = utc_today - timedelta(days=self.settings.refresh_lookback_days)
+        return self._ingest(instrument, start, utc_today - timedelta(days=1))
 
     def backfill(self, instrument: str, start_day: date, end_day: date) -> MarketIngestionResult:
         if end_day < start_day:

@@ -6,13 +6,13 @@ import threading
 import time
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from email.utils import parsedate_to_datetime
 
 import httpx
 
-from geotrade.ingestion.ports import MarketBar, NewsPage
-from geotrade.ingestion.settings import NewsIngestionSettings
+from geotrade.ingestion.ports import MarketBar, MarketDataProviderError, NewsPage
+from geotrade.ingestion.settings import GDELT_DEFAULT_QUERY, NewsIngestionSettings
 from geotrade.preprocessing.normalizer import clean_text
 
 
@@ -59,6 +59,7 @@ class GdeltDocAdapter:
         sleep: Callable[[float], None] = time.sleep,
         monotonic: Callable[[], float] = time.monotonic,
         page_size: int = 250,
+        query: str = GDELT_DEFAULT_QUERY,
     ):
         self.base_url = base_url
         self.client = client or httpx.Client()
@@ -67,6 +68,7 @@ class GdeltDocAdapter:
         self._monotonic = monotonic
         self._last_request: float | None = None
         self.page_size = page_size
+        self.query = query
         self._request_lock = threading.Lock()
 
     def _wait_for_rate_limit(self) -> None:
@@ -80,6 +82,17 @@ class GdeltDocAdapter:
     def _gdelt_time(value: datetime) -> str:
         return value.astimezone(UTC).strftime("%Y%m%d%H%M%S")
 
+    @staticmethod
+    def _parse_gdelt_time(value: str) -> datetime:
+        try:
+            return datetime.strptime(value, "%Y%m%d%H%M%S").replace(tzinfo=UTC)
+        except ValueError:
+            try:
+                parsed = datetime.strptime(value, "%Y%m%dT%H%M%SZ")
+            except ValueError as exc:
+                raise ValueError(f"invalid GDELT timestamp: {value!r}") from exc
+            return parsed.replace(tzinfo=UTC)
+
     def fetch_since(
         self,
         since: datetime,
@@ -88,15 +101,17 @@ class GdeltDocAdapter:
         timeout: float,
         cursor: str | None = None,
     ) -> NewsPage:
+        request_since = (
+            self._parse_gdelt_time(cursor) if cursor is not None else since.astimezone(UTC)
+        )
         params = {
-            "query": "sourcelang:english",
+            "query": self.query,
             "mode": "ArtList",
             "format": "json",
-            "startdatetime": self._gdelt_time(since),
+            "startdatetime": self._gdelt_time(request_since),
             "enddatetime": self._gdelt_time(until),
             "maxrecords": self.page_size,
-            "sort": "datedesc",
-            "startrecord": cursor or "1",
+            "sort": "dateasc",
         }
         with self._request_lock:
             self._wait_for_rate_limit()
@@ -105,16 +120,16 @@ class GdeltDocAdapter:
             finally:
                 self._last_request = self._monotonic()
         payload = response.json()
-        if (
-            not isinstance(payload, dict)
-            or "articles" not in payload
-            or not isinstance(payload["articles"], list)
-        ):
+        if not isinstance(payload, dict):
+            raise ValueError("GDELT response must contain an articles list")
+        if not payload:
+            return NewsPage(())
+        if "articles" not in payload or not isinstance(payload["articles"], list):
             raise ValueError("GDELT response must contain an articles list")
         records: list[dict[str, object]] = []
-        for item in payload.get("articles", []):
+        for item in payload["articles"]:
             if not isinstance(item, dict):
-                continue
+                raise ValueError("GDELT articles must be objects")
             records.append(
                 {
                     "title": item.get("title", ""),
@@ -122,12 +137,26 @@ class GdeltDocAdapter:
                     "url": item.get("url"),
                     "published_at": item.get("seendate"),
                     "language": item.get("language", "en"),
+                    "source": item.get("domain"),
                 }
             )
         next_cursor = None
+        warning = None
         if len(records) >= self.page_size:
-            next_cursor = str(int(cursor or "1") + len(records))
-        return NewsPage(tuple(records), next_cursor)
+            last_seen = payload["articles"][-1].get("seendate")
+            try:
+                last_time = self._parse_gdelt_time(str(last_seen))
+            except ValueError:
+                last_time = None
+            if last_time is not None and last_time > request_since:
+                next_cursor = self._gdelt_time(last_time)
+            else:
+                next_cursor = self._gdelt_time(request_since + timedelta(seconds=1))
+                warning = (
+                    "GDELT pagination did not advance; advanced the cursor by one second, "
+                    "so articles may be missing."
+                )
+        return NewsPage(tuple(records), next_cursor, warning)
 
     def health_check(self, *, timeout: float) -> bool:
         try:
@@ -230,22 +259,31 @@ class YFinanceAdapter:
     def fetch_history(
         self, symbol: str, start: date, end: date, *, timeout: float
     ) -> list[MarketBar]:
-        if self._downloader is None:
-            import yfinance as yf
+        import yfinance as yf
+        from requests.exceptions import RequestException
 
+        if self._downloader is None:
             download = yf.download
         else:
             download = self._downloader
-        frame = download(
-            symbol,
-            start=start.isoformat(),
-            end=end.isoformat(),
-            interval="1d",
-            auto_adjust=False,
-            progress=False,
-            timeout=timeout,
-            threads=False,
-        )
+        try:
+            frame = download(
+                symbol,
+                start=start.isoformat(),
+                end=end.isoformat(),
+                interval="1d",
+                auto_adjust=False,
+                progress=False,
+                timeout=timeout,
+                threads=False,
+            )
+        except (
+            TimeoutError,
+            httpx.TimeoutException,
+            RequestException,
+            yf.exceptions.YFException,
+        ) as exc:
+            raise MarketDataProviderError(f"Yahoo Finance request failed: {exc}") from exc
         if frame is None or frame.empty:
             return []
         columns = frame.columns
@@ -280,7 +318,12 @@ def make_news_adapter(
     settings: NewsIngestionSettings, *, client: httpx.Client | None = None
 ) -> GdeltDocAdapter | RssAdapter:
     if settings.provider == "gdelt":
-        return GdeltDocAdapter(settings.gdelt_base_url, client=client, page_size=settings.page_size)
+        return GdeltDocAdapter(
+            settings.gdelt_base_url,
+            client=client,
+            page_size=settings.page_size,
+            query=settings.gdelt_query,
+        )
     if settings.provider == "rss":
         if not settings.rss_url:
             raise ValueError("rss_url is required when provider is 'rss'")

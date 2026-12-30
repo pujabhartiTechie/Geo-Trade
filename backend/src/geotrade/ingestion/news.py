@@ -28,6 +28,7 @@ class IngestionResult:
     error_summary: str | None = None
     resume_cursor: str | None = None
     resume_date: date | None = None
+    warnings: tuple[str, ...] = ()
 
 
 class _WindowFailure(RuntimeError):
@@ -38,12 +39,14 @@ class _WindowFailure(RuntimeError):
         duplicate: int,
         rejected: int,
         cursor: str | None,
+        warnings: tuple[str, ...],
     ):
         super().__init__(str(cause))
         self.accepted = accepted
         self.duplicate = duplicate
         self.rejected = rejected
         self.cursor = cursor
+        self.warnings = warnings
 
 
 class NewsIngestionService:
@@ -112,21 +115,37 @@ class NewsIngestionService:
 
     def _consume_window(
         self, since: datetime, until: datetime, cursor: str | None = None
-    ) -> tuple[int, int, int, str | None]:
+    ) -> tuple[int, int, int, str | None, tuple[str, ...]]:
         accepted = duplicate = rejected = 0
         seen_cursors: set[str] = set()
+        seen_pages: set[tuple[str, ...]] = set()
+        warnings: list[str] = []
         current_cursor = cursor
         while True:
             try:
                 page = self._fetch_page(since, until, current_cursor)
             except (httpx.TimeoutException, TimeoutError, ProviderRequestError, ValueError) as exc:
-                raise _WindowFailure(exc, accepted, duplicate, rejected, current_cursor) from exc
+                raise _WindowFailure(
+                    exc, accepted, duplicate, rejected, current_cursor, tuple(warnings)
+                ) from exc
+            page_signature = tuple(
+                sorted(
+                    repr(sorted((str(key), repr(value)) for key, value in record.items()))
+                    for record in page.records
+                )
+            )
+            repeated_full_page = page.next_cursor is not None and page_signature in seen_pages
+            if page.warning and page.warning not in warnings:
+                warnings.append(page.warning)
             for record in page.records:
                 try:
                     article = self.normalizer.normalize(
                         record,
-                        source=self.settings.source,
-                        source_weight=self.settings.source_weight,
+                        source=str(record.get("source") or self.settings.source),
+                        source_weight=self.settings.source_weights.get(
+                            str(record.get("source") or self.settings.source),
+                            self.settings.source_weight,
+                        ),
                         language=self.settings.language,
                     )
                 except NormalizationError as exc:
@@ -140,11 +159,20 @@ class NewsIngestionService:
                 accepted += 1
             next_cursor = page.next_cursor
             if next_cursor is None:
-                return accepted, duplicate, rejected, None
+                return accepted, duplicate, rejected, None, tuple(warnings)
+            if repeated_full_page:
+                warning = (
+                    "Provider repeated a full page; pagination was stopped to terminate safely, "
+                    "so articles may be missing."
+                )
+                if warning not in warnings:
+                    warnings.append(warning)
+                return accepted, duplicate, rejected, None, tuple(warnings)
+            seen_pages.add(page_signature)
             if next_cursor == current_cursor or next_cursor in seen_cursors:
                 error = ValueError(f"provider repeated pagination cursor {next_cursor!r}")
                 raise _WindowFailure(
-                    error, accepted, duplicate, rejected, current_cursor
+                    error, accepted, duplicate, rejected, current_cursor, tuple(warnings)
                 ) from error
             seen_cursors.add(next_cursor)
             current_cursor = next_cursor
@@ -158,6 +186,7 @@ class NewsIngestionService:
         *,
         cursor: str | None = None,
         resume_date: date | None = None,
+        warnings: tuple[str, ...] = (),
     ) -> IngestionResult:
         if error is None:
             status = JobStatus.PARTIAL if rejected else JobStatus.SUCCEEDED
@@ -171,6 +200,7 @@ class NewsIngestionService:
             error_summary=error,
             resume_cursor=cursor,
             resume_date=resume_date,
+            warnings=warnings,
         )
 
     def ingest_since(
@@ -181,7 +211,7 @@ class NewsIngestionService:
         if until < since:
             raise ValueError("until must not be before since")
         try:
-            accepted, duplicate, rejected, resume_cursor = self._consume_window(
+            accepted, duplicate, rejected, resume_cursor, warnings = self._consume_window(
                 since.astimezone(UTC), until.astimezone(UTC), cursor
             )
         except _WindowFailure as exc:
@@ -191,16 +221,21 @@ class NewsIngestionService:
                 exc.rejected,
                 str(exc),
                 cursor=exc.cursor,
+                warnings=exc.warnings,
             )
-        return self._result(accepted, duplicate, rejected, cursor=resume_cursor)
+        return self._result(accepted, duplicate, rejected, cursor=resume_cursor, warnings=warnings)
 
     def backfill(self, start_day: date, end_day: date) -> IngestionResult:
         if end_day < start_day:
             raise ValueError("end_day must not be before start_day")
-        completed = self.repository.get_progress(self.settings.source)
+        last_day = min(end_day, self.now().astimezone(UTC).date() - timedelta(days=1))
+        if last_day < start_day:
+            return self._result(0, 0, 0)
+        completed = self.repository.get_progress(self.settings.provider, start_day, end_day)
         day = max(start_day, completed + timedelta(days=1)) if completed else start_day
         accepted = duplicate = rejected = 0
-        while day <= end_day:
+        warnings: list[str] = []
+        while day <= last_day:
             since = datetime.combine(day, datetime_time.min, tzinfo=UTC)
             until = since + timedelta(days=1)
             try:
@@ -212,10 +247,12 @@ class NewsIngestionService:
                     rejected + exc.rejected,
                     str(exc),
                     resume_date=day,
+                    warnings=tuple(warnings) + exc.warnings,
                 )
             accepted += window_counts[0]
             duplicate += window_counts[1]
             rejected += window_counts[2]
-            self.repository.save_progress(self.settings.source, day)
+            warnings.extend(warning for warning in window_counts[4] if warning not in warnings)
+            self.repository.save_progress(self.settings.provider, start_day, end_day, day)
             day += timedelta(days=1)
-        return self._result(accepted, duplicate, rejected)
+        return self._result(accepted, duplicate, rejected, warnings=tuple(warnings))

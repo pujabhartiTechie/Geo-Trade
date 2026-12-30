@@ -15,6 +15,7 @@ from geotrade.preprocessing.normalizer import QuarantinedArticle
 class NewsPage:
     records: tuple[Mapping[str, object], ...]
     next_cursor: str | None = None
+    warning: str | None = None
 
 
 class NewsSourceAdapter(Protocol):
@@ -63,6 +64,10 @@ class MarketDataAdapter(Protocol):
     def fetch_history(
         self, symbol: str, start: date, end: date, *, timeout: float
     ) -> list[MarketBar]: ...
+
+
+class MarketDataProviderError(RuntimeError):
+    """A retryable error returned by a market-data provider."""
 
 
 class MarketRepository(Protocol):

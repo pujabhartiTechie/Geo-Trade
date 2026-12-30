@@ -17,6 +17,23 @@ _TAG = re.compile(r"<[^>]*>")
 _SPACE = re.compile(r"\s+")
 _TRACKING_PARAMETERS = frozenset({"fbclid", "gclid", "mc_cid", "mc_eid", "ref", "source"})
 SUMMARY_LIMIT = 500
+_LANGUAGE_CODES = {
+    "arabic": "ar",
+    "bengali": "bn",
+    "chinese": "zh",
+    "dutch": "nl",
+    "english": "en",
+    "french": "fr",
+    "german": "de",
+    "hindi": "hi",
+    "italian": "it",
+    "japanese": "ja",
+    "korean": "ko",
+    "portuguese": "pt",
+    "russian": "ru",
+    "spanish": "es",
+    "turkish": "tr",
+}
 
 
 @dataclass(frozen=True)
@@ -40,6 +57,16 @@ class NormalizationError(ValueError):
 def clean_text(value: object, limit: int | None = None) -> str:
     text = _SPACE.sub(" ", _TAG.sub(" ", unescape(str(value or "")))).strip()
     return text if limit is None else text[:limit].strip()
+
+
+def language_code(value: object) -> str:
+    language = clean_text(value)
+    if not language:
+        return ""
+    normalized = language.casefold()
+    if normalized in _LANGUAGE_CODES:
+        return _LANGUAGE_CODES[normalized]
+    return normalized if len(normalized) in {2, 3} else language
 
 
 def canonicalize_url(value: object) -> str | None:
@@ -119,7 +146,7 @@ class ArticleNormalizer:
                 published_at=published_at,
                 url=url,
                 provider_article_id=provider_id,
-                language=clean_text(record.get("language")) or language,
+                language=language_code(record.get("language")) or language_code(language),
                 content_hash=digest,
             )
         except (TypeError, ValueError) as exc:

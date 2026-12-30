@@ -1,7 +1,12 @@
 """Typed configuration local to ingestion components."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
+
+GDELT_DEFAULT_QUERY = (
+    '(sanctions OR military OR airstrike OR "trade war" OR tariffs OR ceasefire OR missile) '
+    "sourcelang:english"
+)
 
 
 @dataclass(frozen=True)
@@ -9,6 +14,7 @@ class NewsIngestionSettings:
     provider: Literal["gdelt", "rss"] = "gdelt"
     source: str = "gdelt"
     source_weight: float = 0.5
+    source_weights: dict[str, float] = field(default_factory=dict)
     language: str = "en"
     timeout: float = 15.0
     retries: int = 3
@@ -16,15 +22,18 @@ class NewsIngestionSettings:
     max_backoff_seconds: float = 30.0
     rss_url: str | None = None
     gdelt_base_url: str = "https://api.gdeltproject.org/api/v2/doc/doc"
+    gdelt_query: str = GDELT_DEFAULT_QUERY
     page_size: int = 250
 
 
 @dataclass(frozen=True)
 class MarketIngestionSettings:
     timeout: float = 20.0
+    retries: int = 3
+    backoff_seconds: float = 1.0
+    max_backoff_seconds: float = 30.0
     refresh_lookback_days: int = 60
     backfill_context_days: int = 90
-    trading_timezone: str = "Asia/Kolkata"
 
 
 INSTRUMENT_SYMBOLS = {

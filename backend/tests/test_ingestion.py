@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import statistics
-from datetime import UTC, date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 import httpx
 import pytest
@@ -16,7 +16,7 @@ from geotrade.ingestion.adapters import (
 )
 from geotrade.ingestion.market import MarketDataService
 from geotrade.ingestion.news import NewsIngestionService
-from geotrade.ingestion.ports import MarketBar, NewsPage
+from geotrade.ingestion.ports import MarketBar, MarketDataProviderError, NewsPage
 from geotrade.ingestion.settings import (
     INSTRUMENT_SYMBOLS,
     MarketIngestionSettings,
@@ -71,11 +71,11 @@ class MemoryNewsRepository:
     def quarantine(self, record):
         self.quarantined.append(record)
 
-    def get_progress(self, source):
-        return self.progress.get(source)
+    def get_progress(self, provider, start_day, end_day):
+        return self.progress.get((provider, start_day, end_day))
 
-    def save_progress(self, source, completed_day):
-        self.progress[source] = completed_day
+    def save_progress(self, provider, start_day, end_day, completed_day):
+        self.progress[(provider, start_day, end_day)] = completed_day
 
 
 class QueueNewsAdapter:
@@ -326,9 +326,13 @@ def test_gdelt_adapter_parses_articles_paginates_and_waits_five_seconds():
     )
     assert first.records[0]["summary"] == ""
     assert "articlebody" not in first.records[0]
-    assert first.next_cursor == "2"
-    assert second.next_cursor == "3"
-    assert calls[0].url.params["startrecord"] == "1"
+    assert first.next_cursor == "20260105120000"
+    assert second.next_cursor == "20260105120001"
+    assert second.warning is not None
+    assert calls[0].url.params["sort"] == "dateasc"
+    assert calls[0].url.params["startdatetime"] == "20260105000000"
+    assert calls[1].url.params["startdatetime"] == first.next_cursor
+    assert "startrecord" not in calls[0].url.params
     assert sleeps == [5]
     adapter.client.close()
 
@@ -340,6 +344,73 @@ def test_gdelt_rejects_malformed_response():
     adapter = GdeltDocAdapter("https://gdelt.example/doc", client=client)
     with pytest.raises(ValueError, match="articles list"):
         adapter.fetch_since(NOW - timedelta(days=1), NOW, timeout=1)
+    client.close()
+
+
+def test_gdelt_empty_object_is_zero_articles():
+    client = httpx.Client(
+        transport=httpx.MockTransport(lambda request: httpx.Response(200, json={}))
+    )
+    adapter = GdeltDocAdapter("https://gdelt.example/doc", client=client)
+    page = adapter.fetch_since(NOW - timedelta(days=1), NOW, timeout=1)
+    assert page.records == ()
+    assert page.next_cursor is None
+    client.close()
+
+
+def test_gdelt_default_query_contains_geopolitical_terms_and_is_configurable():
+    settings = NewsIngestionSettings()
+    assert "sanctions" in settings.gdelt_query
+    assert "sourcelang:english" in settings.gdelt_query
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(200, json={})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    adapter = GdeltDocAdapter("https://gdelt.example/doc", client=client, query="custom query")
+    adapter.fetch_since(NOW - timedelta(days=1), NOW, timeout=1)
+    assert requests[0].url.params["query"] == "custom query"
+    client.close()
+
+
+def test_gdelt_repeated_full_page_terminates_with_missing_articles_warning():
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "articles": [
+                    {
+                        "title": "Repeated",
+                        "url": "https://example.com/repeated",
+                        "seendate": "20260105T120000Z",
+                        "domain": "example.com",
+                        "language": "English",
+                    }
+                ]
+            },
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    adapter = GdeltDocAdapter(
+        "https://gdelt.example/doc", client=client, sleep=lambda _delay: None, page_size=1
+    )
+    repository = MemoryNewsRepository()
+    service = NewsIngestionService(
+        adapter,
+        repository,
+        NewsIngestionSettings(provider="gdelt", source="fallback"),
+        sleep=lambda _delay: None,
+    )
+    start = datetime(2026, 1, 5, tzinfo=UTC)
+    result = service.ingest_since(start, start + timedelta(days=1))
+    assert result.accepted == 1
+    assert len(calls) == 2
+    assert any("may be missing" in warning for warning in result.warnings)
     client.close()
 
 
@@ -411,11 +482,69 @@ def test_backfill_interruption_resumes_day_and_progress_is_saved_only_after_wind
 
     resumed = service.backfill(day_one.date(), day_two.date())
     assert (resumed.accepted, resumed.duplicate) == (2, 1)
-    assert repo.progress["test"] == day_two.date()
+    assert repo.progress[("gdelt", day_one.date(), day_two.date())] == day_two.date()
     call_count = len(adapter.calls)
     repeated = service.backfill(day_one.date(), day_two.date())
     assert repeated.accepted == repeated.duplicate == 0
     assert len(adapter.calls) == call_count
+
+
+def test_backfill_progress_is_scoped_to_the_requested_range_and_can_resume():
+    class DatedAdapter:
+        def __init__(self):
+            self.calls = []
+
+        def fetch_since(self, since, until, *, timeout, cursor=None):
+            self.calls.append(since.date())
+            return NewsPage(())
+
+        def health_check(self, *, timeout):
+            return True
+
+    repo = MemoryNewsRepository()
+    adapter = DatedAdapter()
+    service = news_service(adapter, repo)
+    january_start, january_end = date(2026, 1, 1), date(2026, 1, 2)
+    december_start, december_end = date(2025, 12, 1), date(2025, 12, 2)
+
+    service.backfill(january_start, january_end)
+    service.backfill(december_start, december_end)
+    january_calls = adapter.calls.count(january_start)
+    service.backfill(january_start, january_end)
+    assert adapter.calls.count(january_start) == january_calls
+    assert december_start in adapter.calls
+    assert repo.progress[("gdelt", january_start, january_end)] == january_end
+    assert repo.progress[("gdelt", december_start, december_end)] == december_end
+
+
+def test_news_backfill_never_marks_today_or_future_complete():
+    today = date(2026, 1, 10)
+
+    class DatedAdapter:
+        def __init__(self):
+            self.calls = []
+
+        def fetch_since(self, since, until, *, timeout, cursor=None):
+            self.calls.append(since.date())
+            return NewsPage(())
+
+        def health_check(self, *, timeout):
+            return True
+
+    repo = MemoryNewsRepository()
+    adapter = DatedAdapter()
+    service = NewsIngestionService(
+        adapter,
+        repo,
+        NewsIngestionSettings(provider="gdelt", source="test"),
+        now=lambda: datetime(2026, 1, 10, 19, 30, tzinfo=UTC),
+    )
+    result = service.backfill(today - timedelta(days=1), today + timedelta(days=2))
+    assert result.status is JobStatus.SUCCEEDED
+    assert adapter.calls == [today - timedelta(days=1)]
+    assert repo.progress[("gdelt", today - timedelta(days=1), today + timedelta(days=2))] == (
+        today - timedelta(days=1)
+    )
 
 
 class MemoryMarketRepository:
@@ -496,12 +625,101 @@ def test_market_rejects_duplicate_timestamps_and_keeps_existing_record():
 
 def test_market_does_not_store_todays_unfinished_bar():
     repo = MemoryMarketRepository()
-    today = NOW.astimezone(timezone(timedelta(hours=5, minutes=30))).date()
-    result = market_service([MarketBar(today, 100, 100, 100, 100)], repo).backfill(
-        "gold", today, today
-    )
+    today = date(2026, 1, 5)
+    result = market_service(
+        [MarketBar(today, 100, 100, 100, 100)],
+        repo,
+        now=datetime(2026, 1, 5, 19, 30, tzinfo=UTC),
+    ).backfill("sp500", today, today)
     assert result.accepted == 0
     assert not repo.observations
+
+
+def test_market_retry_exponential_backoff_then_succeeds():
+    class RecoveringMarketAdapter:
+        def __init__(self):
+            self.calls = 0
+
+        def fetch_history(self, symbol, start, end, *, timeout):
+            self.calls += 1
+            if self.calls < 3:
+                raise MarketDataProviderError("temporary market provider failure")
+            return [MarketBar(DAY, 100, 100, 100, 100)]
+
+    sleeps = []
+    repo = MemoryMarketRepository()
+    service = MarketDataService(
+        RecoveringMarketAdapter(),
+        repo,
+        MarketIngestionSettings(retries=2, backoff_seconds=1, backfill_context_days=0),
+        sleep=sleeps.append,
+        now=lambda: datetime(2026, 1, 10, 12, tzinfo=UTC),
+    )
+    result = service.backfill("gold", DAY, DAY)
+    assert result.status is JobStatus.SUCCEEDED
+    assert result.accepted == 1
+    assert sleeps == [1, 2]
+
+
+def test_market_retry_exhaustion_returns_failed_result_with_error():
+    class FailingMarketAdapter:
+        def fetch_history(self, symbol, start, end, *, timeout):
+            raise MarketDataProviderError("provider offline")
+
+    service = MarketDataService(
+        FailingMarketAdapter(),
+        MemoryMarketRepository(),
+        MarketIngestionSettings(retries=1, backoff_seconds=1, backfill_context_days=0),
+        sleep=lambda _delay: None,
+        now=lambda: datetime(2026, 1, 10, 12, tzinfo=UTC),
+    )
+    result = service.backfill("gold", DAY, DAY)
+    assert result.status is JobStatus.FAILED
+    assert "provider offline" in result.error_summary
+
+
+def test_market_empty_provider_response_returns_warning():
+    result = market_service([]).backfill("gold", DAY, DAY)
+    assert result.status is JobStatus.SUCCEEDED
+    assert any("no market rows" in warning for warning in result.warnings)
+
+
+def test_gdelt_domain_weights_and_language_codes_are_used_for_articles():
+    repository = MemoryNewsRepository()
+    record = raw_article(
+        source="wire.example",
+        source_weight=0.1,
+        language="English",
+        published_at="2026-01-05T12:00:00Z",
+    )
+    result = NewsIngestionService(
+        QueueNewsAdapter([NewsPage((record,))]),
+        repository,
+        NewsIngestionSettings(
+            provider="gdelt",
+            source="fallback",
+            source_weight=0.4,
+            source_weights={"wire.example": 0.9},
+        ),
+    ).ingest_since(NOW - timedelta(days=10), NOW)
+    assert result.accepted == 1
+    assert repository.articles[0].source == "wire.example"
+    assert repository.articles[0].source_weight == 0.9
+    assert repository.articles[0].language == "en"
+
+
+def test_unmapped_article_domain_uses_fallback_source_weight():
+    repository = MemoryNewsRepository()
+    record = raw_article(source="unlisted.example", language="English")
+    NewsIngestionService(
+        QueueNewsAdapter([NewsPage((record,))]),
+        repository,
+        NewsIngestionSettings(
+            provider="gdelt", source="fallback", source_weight=0.4, source_weights={}
+        ),
+    ).ingest_since(NOW - timedelta(days=10), NOW)
+    assert repository.articles[0].source == "unlisted.example"
+    assert repository.articles[0].source_weight == 0.4
 
 
 def test_market_return_is_fraction_and_zero_or_negative_previous_close_gives_none():
