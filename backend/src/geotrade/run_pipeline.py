@@ -14,8 +14,13 @@ from geotrade.db.repositories import SqlAlchemyStore
 from geotrade.db.tables import Base
 from geotrade.domain import JobStatus
 from geotrade.ingestion.analysis import ArticleAnalysisStage
-from geotrade.ingestion.settings import NewsIngestionSettings
-from geotrade.ingestion.stages import NewsIngestionStage
+from geotrade.ingestion.adapters import YFinanceAdapter
+from geotrade.ingestion.settings import (
+    INSTRUMENT_SYMBOLS,
+    MarketIngestionSettings,
+    NewsIngestionSettings,
+)
+from geotrade.ingestion.stages import MarketIngestionStage, NewsIngestionStage
 from geotrade.pipeline import PipelineCoordinator
 
 
@@ -33,6 +38,9 @@ def main() -> int:
             source=os.getenv("GEOTRADE_NEWS_SOURCE", provider_value),
             source_weight=float(os.getenv("GEOTRADE_NEWS_SOURCE_WEIGHT", "0.5")),
             rss_url=os.getenv("GEOTRADE_NEWS_RSS_URL"),
+            page_size=100,
+            resume_incomplete_windows=False,
+            lookback_hours=6,
         )
 
         ingest_job = PipelineCoordinator(store, DisabledDashboardCache()).run(
@@ -51,7 +59,44 @@ def main() -> int:
             f"{analysis_job.status} ({analysis_job.records_processed} records, "
             f"{analysis_job.error_count} errors)"
         )
-        return int(JobStatus.FAILED in (ingest_job.status, analysis_job.status))
+
+        configured_instruments = os.getenv("GEOTRADE_MARKET_INSTRUMENTS")
+        instruments = (
+            tuple(item.strip() for item in configured_instruments.split(",") if item.strip())
+            if configured_instruments
+            else tuple(INSTRUMENT_SYMBOLS)
+        )
+        unknown = sorted(set(instruments) - set(INSTRUMENT_SYMBOLS))
+        if unknown:
+            raise ValueError(f"unsupported market instruments: {', '.join(unknown)}")
+
+        market_results = []
+        market_adapter = YFinanceAdapter()
+        market_settings = MarketIngestionSettings()
+        for instrument in instruments:
+            job = PipelineCoordinator(store, DisabledDashboardCache()).run(
+                (
+                    MarketIngestionStage(
+                        store,
+                        instrument,
+                        market_adapter,
+                        market_settings,
+                    ),
+                ),
+                job_name=f"geotrade-market-refresh:{instrument}",
+            )
+            market_results.append(job)
+            print(
+                f"Market refresh ({instrument}): "
+                f"{job.status} ({job.records_processed} records, {job.error_count} errors)"
+            )
+
+        return int(
+            any(
+                job.status is JobStatus.FAILED
+                for job in (ingest_job, analysis_job, *market_results)
+            )
+        )
     finally:
         engine.dispose()
 

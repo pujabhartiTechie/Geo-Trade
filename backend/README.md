@@ -108,8 +108,8 @@ endpoint data is stored.
 ### Populate the local dashboard
 
 The dashboard API does not run providers during reads. To fetch recent GDELT
-headlines and store transparent rule-based event analysis, run this explicit
-refresh from the `backend/` directory:
+headlines, store transparent rule-based event analysis, and refresh daily
+market bars, run this explicit refresh from the `backend/` directory:
 
 ```powershell
 python -m geotrade.run_pipeline
@@ -117,9 +117,13 @@ python -m geotrade.run_pipeline
 
 The command uses `GEOTRADE_DATABASE_URL`, `GEOTRADE_NEWS_PROVIDER`,
 `GEOTRADE_NEWS_SOURCE`, `GEOTRADE_NEWS_SOURCE_WEIGHT`, and
-`GEOTRADE_NEWS_RSS_URL` when set. The default source is public GDELT DOC.
-Rule-based classification is uncalibrated; it does not create GTI scores or
-market predictions. Refresh the dashboard after the command completes.
+`GEOTRADE_NEWS_RSS_URL` when set. The default news source is public GDELT DOC.
+Daily market observations are fetched through the existing Yahoo Finance
+adapter for the instruments in `INSTRUMENT_SYMBOLS`; set
+`GEOTRADE_MARKET_INSTRUMENTS` to a comma-separated subset when needed.
+Rule-based classification is uncalibrated. The instrument catalog is global
+and does not imply region-to-asset mappings. The command does not create GTI
+scores or market predictions. Refresh the dashboard after it completes.
 
 ## Database and checks
 

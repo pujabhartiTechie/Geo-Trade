@@ -23,7 +23,9 @@ class NewsIngestionSettings:
     rss_url: str | None = None
     gdelt_base_url: str = "https://api.gdeltproject.org/api/v2/doc/doc"
     gdelt_query: str = GDELT_DEFAULT_QUERY
-    page_size: int = 250
+    page_size: int = 100
+    resume_incomplete_windows: bool = True
+    lookback_hours: int = 24
 
 
 @dataclass(frozen=True)

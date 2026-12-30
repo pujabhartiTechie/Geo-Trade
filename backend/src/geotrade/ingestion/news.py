@@ -246,12 +246,24 @@ class NewsIngestionService:
             and checkpoint.window_start is not None
             and checkpoint.window_end is not None
             and checkpoint.cursor is not None
+            and self.settings.resume_incomplete_windows
         ):
             since = checkpoint.window_start
             until = checkpoint.window_end
             cursor = checkpoint.cursor
+        elif (
+            checkpoint is not None
+            and checkpoint.window_start is not None
+            and checkpoint.window_end is not None
+            and checkpoint.cursor is not None
+        ):
+            # Start a smaller fresh window rather than repeating a provider
+            # cursor that has already failed to advance. Deduplication retains
+            # previously committed articles safely.
+            since = until - timedelta(hours=self.settings.lookback_hours)
+            cursor = None
         elif checkpoint is None or checkpoint.last_success_at is None:
-            since = until - timedelta(hours=24)
+            since = until - timedelta(hours=self.settings.lookback_hours)
             cursor = None
         else:
             last_success = checkpoint.last_success_at

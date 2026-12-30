@@ -21,6 +21,15 @@ import { useApiResource } from "@/lib/use-api-resource";
 
 const navItems = ["Earth Pulse", "Geo Map", "AI Signals", "Website / About"] as const;
 type View = (typeof navItems)[number];
+const supportedMarketInstruments = [
+  "crude_oil",
+  "gold",
+  "vix",
+  "sp500",
+  "nifty50",
+  "usd_inr",
+  "defence_ita"
+];
 
 function withQuery(
   endpoint: string,
@@ -54,6 +63,12 @@ function marketPlotPoints(values: number[]): string {
       return `${x},${y}`;
     })
     .join(" ");
+}
+
+function dateTimeInputValue(value: Date): string {
+  return new Date(value.getTime() - value.getTimezoneOffset() * 60_000)
+    .toISOString()
+    .slice(0, 16);
 }
 
 export default function DashboardPage() {
@@ -166,6 +181,7 @@ export default function DashboardPage() {
     regionDetails.dataPath === detailsPath ? regionDetails.data?.assets ?? [] : [];
   const marketInstruments = Array.from(
     new Set([
+      ...supportedMarketInstruments,
       ...assets.map((asset) => asset.instrument),
       ...(predictions.data?.items.map((item) => item.instrument) ?? [])
     ])
@@ -325,7 +341,7 @@ export default function DashboardPage() {
                 <h2>SELECT ASSET TO ANALYSE</h2>
               </div>
               <span className="market-source-state">
-                {marketInstruments.length > 0 ? "STORED ASSETS" : "NO ASSET MAPPINGS"}
+                {marketInstruments.length > 0 ? "SUPPORTED SYMBOLS · GLOBAL" : "NO ASSET MAPPINGS"}
               </span>
             </header>
             <div className="geo-asset-strip">
@@ -336,6 +352,11 @@ export default function DashboardPage() {
                   onClick={() => {
                     setSelectedInstrument(instrument);
                     setMarketOverlayOpen(true);
+                    const end = new Date();
+                    const start = new Date(end);
+                    start.setDate(start.getDate() - 60);
+                    setFrom(dateTimeInputValue(start));
+                    setTo(dateTimeInputValue(end));
                   }}
                 >
                   <span>{instrument}</span>
@@ -343,6 +364,9 @@ export default function DashboardPage() {
                 </button>
               )) : (
                 <p>No stored asset mappings or model predictions are available for this region.</p>
+              )}
+              {marketInstruments.length > 0 && (
+                <p className="geo-asset-note">Provider symbols are global market feeds, not region-to-asset mappings.</p>
               )}
             </div>
             <div className="geo-chart-heading">
